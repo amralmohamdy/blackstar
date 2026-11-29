@@ -18893,6 +18893,23 @@ window.removeDupLine = function (gi, ei) {
   const done = () => { closeModal(); render(); };
   withCloudConfirm({ verify: [{ collection: 'invoices', id: e.inv.id }], okMsg: t('Duplicate line removed', 'تم حذف البند المكرر'), afterOk: done, onFail: done });
 };
+// v6.1148 — deleting (archiving) a PRODUCT invoice used to leave its sale record, so the units stayed "sold" and never went back on the shelf. Now the owner is asked, and a yes records a full RETURN on the sale (same as the ↩ Return button, refund 0 because the invoice itself is being removed).
+function _returnSaleUnitsOnInvoiceDelete(s, inv) {
+  if (!s || s.historical) return 0;
+  const left = (s.items || []).map(it => (it.qty || 0) - (it.returnedQty || 0));
+  const units = left.reduce((a, b) => a + Math.max(0, b), 0);
+  if (units <= 0) return 0;
+  const names = (s.items || []).map((it, i) => left[i] > 0 ? left[i] + '× ' + (it.name || '') : '').filter(Boolean).join(', ');
+  if (!confirm(t('Put these back on the shelf (stock)?\n\n' + names + '\n\nOK = yes, return them to stock · Cancel = the units stay counted as sold', 'ترجع هذه الوحدات للمخزون؟\n\n' + names + '\n\nموافق = نعم، ترجع للمخزون · إلغاء = تبقى الوحدات محسوبة مباعة'))) return 0;
+  const done = [];
+  (s.items || []).forEach((it, i) => { if (left[i] > 0) { it.returnedQty = (it.returnedQty || 0) + left[i]; done.push({ productId: it.productId, name: it.name, qty: left[i] }); } });
+  s.returns = s.returns || [];
+  s.returns.push({ id: Date.now(), date: TODAY, items: done, value: Number(s.total) || 0, refund: 0, method: '—', by: (typeof currentUserName === 'function' ? currentUserName() : 'admin'), note: 'Invoice ' + ((inv && inv.ref) || '') + ' deleted' });
+  s.total = 0; s.balance = 0; s.paid = 0;
+  if (typeof stampUpdate === 'function') stampUpdate(s);
+  if (typeof audit === 'function') audit('sale.return', 'sale:' + s.id, done.map(d => d.qty + '× ' + d.name).join(', ') + ' · back to stock because invoice ' + ((inv && inv.ref) || '#' + (inv && inv.id)) + ' was deleted');
+  return units;
+}
 window.deleteInvoice = function(id) {
   const _role = currentRole();
   if (_role !== 'admin' && _role !== 'receptionist') { toast('You do not have permission to delete invoices', 'error'); return; }
@@ -18940,7 +18957,7 @@ window.deleteInvoice = function(id) {
         <div>• Total: <b>${fmt(invoiceTotal(inv))} QAR</b> · Paid: <b style="color:var(--green)">${fmt(paid)}</b> · Balance: <b style="color:var(--accent-2)">${fmt(bal)}</b></div>
         ${lineSummary}
         ${coachSummary}
-        ${linkedSale ? `<div style="color:var(--accent-2);margin-top:6px">⚠️ Linked to sale #${linkedSale.id} — the sale record stays, but its invoice link breaks.</div>` : ''}
+        ${linkedSale ? `<div style="color:var(--accent-2);margin-top:6px">⚠️ ${t('Linked to sale #' + linkedSale.id + ' — after you press delete you are asked whether the products go back to stock.', 'مرتبطة ببيع #' + linkedSale.id + ' — بعد الحذف سيُسأل هل ترجع المنتجات للمخزون.')}</div>` : ''}
       </div>
       ${_isAdmin ? `<div class="text-mute" style="font-size:11px;margin-top:10px">${t('As an admin you can also delete it PERMANENTLY (cannot be undone).', 'كمشرف يمكنك أيضاً حذفها نهائياً (لا يمكن التراجع).')}</div>` : ''}
     `,
@@ -18948,13 +18965,13 @@ window.deleteInvoice = function(id) {
       { label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal },
       ..._isAdmin ? [{ label: '🗑 ' + t('Delete permanently', 'حذف نهائي'), class: 'btn ghost', onclick: () => {
         if (!confirm(`${t('Permanently delete', 'حذف نهائي لـ')} ${inv.ref || '#' + id}? ${t('This cannot be undone.', 'لا يمكن التراجع.')}`)) return;
-        if (linkedSale) delete linkedSale.invoiceId;
+        if (linkedSale) { _returnSaleUnitsOnInvoiceDelete(linkedSale, inv); delete linkedSale.invoiceId; }
         state.invoices = state.invoices.filter(i => i.id !== id);   // HARD remove
         if (typeof audit === 'function') audit('invoice.purge', 'invoice:' + id, `Permanently deleted ${inv.ref || '#' + id} for ${cust.name || 'customer'} — ${fmt(invoiceTotal(inv))} QAR`);
         _afterDelete([{ collection: 'invoices', id, absent: true, snapshot: inv }], t('Invoice permanently deleted', 'تم الحذف النهائي للفاتورة'));
       } }] : [],
       { label: '🗑 ' + t('Delete (archive)', 'حذف (أرشفة)'), class: 'btn primary', onclick: () => {
-        if (linkedSale) delete linkedSale.invoiceId;
+        if (linkedSale) { _returnSaleUnitsOnInvoiceDelete(linkedSale, inv); delete linkedSale.invoiceId; }
         // SOFT-DELETE tombstone: mark deleted (recoverable, and merge-safe against a
         // stale device that still has the "alive" copy). Every list filters `deleted`.
         const _inv = state.invoices.find(i => i.id === id);
