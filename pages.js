@@ -754,7 +754,7 @@ PAGES.dashboard = (main) => {
   const lowStockThreshold = state.settings?.lowStockThreshold ?? 3;
   const expiredList = [], expiringList = [], finishedList = [], lowStockList = [];
   for (const m of state.members) {
-    if (m.deleted) continue;  // archived members don't trigger alerts
+    if (m.deleted || m.blacklisted) continue;  // archived / black-listed members don't trigger alerts
     const st = memberStatus(m);
     if (st === 'Withdrawn') continue;  // withdrawn members don't need renewal alerts
     // expiry-based — use the SAME status logic as the Members page so the
@@ -802,7 +802,7 @@ PAGES.dashboard = (main) => {
 
   // ─── Renewing this week (next 7 days) ───────────────────────────
   const renewingThisWeek = state.members
-    .filter(m => !m.deleted && m.expiryDate && memberStatus(m) !== 'Frozen' && memberStatus(m) !== 'Withdrawn')
+    .filter(m => !m.deleted && !m.blacklisted && m.expiryDate && memberStatus(m) !== 'Frozen' && memberStatus(m) !== 'Withdrawn')
     .map(m => ({ m, days: daysUntil(m.expiryDate) }))
     .filter(x => x.days != null && x.days >= 0 && x.days <= 7);
 
@@ -1600,7 +1600,7 @@ PAGES.members = (main) => {
         getVal: m => m.name || '',
         cell: m => `<div style="display:flex;align-items:center;gap:10px">
             ${memberAvatarHtml(m, 32, 'width:2.8em;height:2.8em;font-size:1em')}
-            <div style="font-weight:600">${escapeHtml(m.name)}</div>
+            <div style="font-weight:600">${escapeHtml(m.name)} ${blacklistBadge(m)}</div>
           </div>` },
       { key: 'arabicName', label: 'Arabic Name', def: true, filter: 'fuzzy',
         sortVal: m => (m.nameArabic || ''), getVal: m => m.nameArabic || '',
@@ -1861,7 +1861,7 @@ PAGES.members = (main) => {
     const bal = (typeof memberOutstanding === 'function') ? memberOutstanding(m.id) : 0;
     return `<div class="member-card" data-id="${m.id}" style="position:relative;border:1px solid var(--border);border-radius:14px;padding:16px 12px;background:var(--surface);cursor:pointer;transition:box-shadow .15s,border-color .15s${m.deleted ? ';opacity:.55' : ''}" onmouseover="this.style.boxShadow='0 6px 18px rgba(0,0,0,.12)';this.style.borderColor='var(--blue)'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
       <input type="checkbox" class="member-cb" value="${m.id}" ${selected.has(m.id) ? 'checked' : ''} onclick="event.stopPropagation()" style="position:absolute;top:10px;inset-inline-start:10px;cursor:pointer">
-      ${m.deleted ? '<span class="badge" style="position:absolute;top:8px;inset-inline-end:8px;font-size:9px">archived</span>' : ''}
+      ${m.deleted ? '<span class="badge" style="position:absolute;top:8px;inset-inline-end:8px;font-size:9px">archived</span>' : (m.blacklisted ? '<span style="position:absolute;top:8px;inset-inline-end:8px">' + blacklistBadge(m) + '</span>' : '')}
       <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px">
         ${memberAvatarHtml(m, 60)}
         <div style="min-height:34px">
@@ -3125,7 +3125,7 @@ function viewMember(id) {
   })();
 
   showModal({
-    title: `Member: ${escapeHtml(m.name)}`,
+    title: `Member: ${escapeHtml(m.name)} ${blacklistBadge(m, true)}`,
     body: `
       <div class="mc-hero">
         ${memberAvatarHtml(m, 76)}
@@ -3362,6 +3362,7 @@ function viewMember(id) {
         return [{ label: '🎁 ' + t('Apply carry-forward', 'إضافة الرصيد المرحّل'), class: 'btn ghost', onclick: () => { applyCarryForwardToActive(id); } }];
       })()),
       ...((['admin', 'receptionist'].includes(currentRole()) && String(memberStatus(m)).toLowerCase() === 'expired') ? [{ label: '🔄 ' + t('Renew', 'تجديد'), class: 'btn primary', onclick: () => { closeModal(); addRenewal(id); } }] : []),   // v6.918
+      ...(currentRole() === 'admin' ? [{ label: m.blacklisted ? '✅ ' + t('Remove from black list', 'إزالة من القائمة السوداء') : '🚫 ' + t('Black list', 'قائمة سوداء'), class: 'btn ghost', onclick: () => { toggleBlacklist(id); } }] : []),
       ...(isViewerRole() ? [] : [{ label: '📜 Full History', class: 'btn ghost', onclick: () => { closeModal(); openMemberHistory(id); } }]),
       ...(currentRole() === 'admin' ? [{ label: '📤 ' + t('Export profile', 'تصدير الملف'), class: 'btn ghost', onclick: () => { exportMemberProfile(id); } }] : []),
       { label: '👨‍👩‍👧 Family', class: 'btn ghost', onclick: () => { closeModal(); assignFamily(id); } },
@@ -3408,6 +3409,21 @@ function mcPhoneHtml(phone, size) {
   return `<span class="mc-phone-num" style="font-size:${size || 18}px;user-select:text">${escapeHtml(mcPhoneFmt(phone))}</span><a class="mc-wa" href="${url}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="WhatsApp">${icon}</a>`;
 }
 window.viewMember = viewMember;
+window.toggleBlacklist = function (id) {   // v6.1135 — admin only
+  const m = state.members.find(x => x.id === id);
+  if (!m || currentRole() !== 'admin') return;
+  let reason = null;
+  if (!m.blacklisted) { const r = prompt(t('Black list: reason (optional)', 'القائمة السوداء: السبب (اختياري)'), ''); if (r === null) return; reason = String(r).trim() || null; }
+  m.blacklisted = m.blacklisted ? null : true;
+  m.blacklistReason = m.blacklisted ? reason : null;
+  m.blacklistedAt = m.blacklisted ? TODAY : null;
+  stampUpdate(m);
+  try { audit(m.blacklisted ? 'member.blacklist' : 'member.unblacklist', 'member:' + id, (m.blacklisted ? 'Black-listed ' : 'Removed from the black list: ') + (m.name || '') + (reason ? ' — ' + reason : ''), { memberId: id }); } catch (_) {}
+  closeModal();
+  const okMsg = m.blacklisted ? t('Added to the black list', 'أُضيف للقائمة السوداء') : t('Removed from the black list', 'أُزيل من القائمة السوداء');
+  if (typeof withCloudConfirm === 'function') withCloudConfirm({ okMsg, onOk: () => render(), onFail: () => render() });
+  else { save(); render(); toast(okMsg); }
+};
 
 function addMember() {
   showMemberForm({ id: nextId(state.members), name: '', sport: 'MMA', coachId: null, phone: '', email: '', joinDate: TODAY, status: 'Active' });
@@ -3430,7 +3446,7 @@ function buildMemberDuplicateStub(src, newId) {
     'id', 'subscriptions', 'attendance', 'attendanceGrid', 'expiryDate', 'startDate',
     'validity', 'renewals', 'sportSwitches', 'payments', 'paymentHistory',
     'currentFreezeUntil', 'freeze', 'freezes', 'freezeHistory', 'deleted', 'deletedAt',
-    'deletedReason', 'lastRemindedAt', 'reminderDates', 'createdAt', 'updatedAt', 'recentAt',
+    'deletedReason', 'blacklisted', 'blacklistReason', 'blacklistedAt', 'lastRemindedAt', 'reminderDates', 'createdAt', 'updatedAt', 'recentAt',
     // QID is a personal national ID — must NOT carry to a sibling (would block on
     // the QID-duplicate guard, and it isn't theirs).
     'qid',
@@ -4435,6 +4451,7 @@ function showMemberForm(m) {
           <option ${m.status==='Expired'?'selected':''}>Expired</option>
           <option ${m.status==='Withdrawn'?'selected':''}>Withdrawn</option>
         </select></div>
+        ${currentRole() === 'admin' ? `<div class="field" style="border:1px solid rgba(239,68,68,.35);border-radius:10px;padding:8px 10px;background:rgba(239,68,68,.05)"><label style="display:flex;align-items:center;gap:8px;color:#ef4444;font-weight:800"><input type="checkbox" id="f-blacklist" ${m.blacklisted ? 'checked' : ''} style="width:auto"> 🚫 ${t('Black list', 'القائمة السوداء')}</label><input id="f-blacklist-reason" value="${escapeHtml(m.blacklistReason || '')}" placeholder="${t('Reason (optional)', 'السبب (اختياري)')}" style="margin-top:6px" /><div class="text-mute" style="font-size:10px;margin-top:4px">${t('Red label · hidden from Expiring and every reminder · only the admin can renew him', 'علامة حمراء · يختفي من المنتهية والتذكيرات · فقط المدير يجدد له')}</div></div>` : ''}
       </div>
       <div class="form-row">
         <div class="field"><label>First registration date <span class="text-mute" style="font-size:10px;font-weight:400">${isNew ? '(auto — earliest sport start)' : ''}</span></label><input id="f-firstreg" type="date" value="${m.firstRegistration || ''}" onchange="window._firstRegManual=true;renderEnrollRows()" /><div id="f-firstreg-hint" class="text-mute" style="font-size:10px;margin-top:4px"></div></div>
@@ -4713,6 +4730,7 @@ function showMemberForm(m) {
           expiryDate: ($('#f-expiry') && $('#f-expiry').value) ? $('#f-expiry').value : md.expiryDate,
           validity,                           // <-- primary sport's validity (back-compat)
           status: ($('#f-status').value === 'Withdrawn' && enrollments.length) ? 'Active' : $('#f-status').value,
+          ...($('#f-blacklist') ? { blacklisted: $('#f-blacklist').checked ? true : null, blacklistReason: $('#f-blacklist').checked ? ($('#f-blacklist-reason').value.trim() || null) : null, blacklistedAt: $('#f-blacklist').checked ? (m.blacklistedAt || TODAY) : null } : {}),   // v6.1135 — admin only
           subscriptions: m.subscriptions || [],
           renewals: m.renewals || [],
           months: m.months || [],
@@ -10376,7 +10394,7 @@ PAGES.reminders = (main) => {
   const win = window._remWindow;
   const rows = [];
   for (const m of state.members) {
-    if (m.deleted) continue;
+    if (m.deleted || m.blacklisted) continue;
     const st = memberStatus(m);
     if (st === 'Withdrawn' || st === 'Frozen') continue;
     const d = m.expiryDate ? daysUntil(m.expiryDate) : null;
@@ -10503,7 +10521,7 @@ window.markCampReminded = function(id) {
 // and ticks them off; the panel updates live so nobody is missed or double-sent.
 window.campRemindAll = function() {
   const isSoon = m => {
-    if (m.deleted || memberStatus(m) === 'Withdrawn') return false;
+    if (m.deleted || m.blacklisted || memberStatus(m) === 'Withdrawn') return false;
     const d = m.expiryDate ? daysUntil(m.expiryDate) : null;
     return d != null && d >= 0 && d <= 7;
   };
@@ -11492,7 +11510,7 @@ function computeDashboard(ymSel) {
     const exp = m.expiryDate || '';
     if (exp && exp >= today) {
       const days = (typeof daysBetween === 'function') ? daysBetween(today, exp) : 999;
-      if (days <= 7) expiringSoon++;
+      if (days <= 7 && !m.blacklisted) expiringSoon++;
     }
   }
 
@@ -31329,6 +31347,10 @@ window.addRenewal = function(memberId, opts) {   // opts.start / opts.sport (v6.
   opts = opts || {};
   const m = state.members.find(x => x.id === memberId);
   if (!m) return;
+  if (m.blacklisted) {   // v6.1135 — black list: only the admin may renew, and he is asked first
+    if (currentRole() !== 'admin') { toast(t('This member is on the BLACK LIST — only the admin can renew him', 'هذا العضو في القائمة السوداء — فقط المدير يقدر يجدد له'), 'error'); return; }
+    if (!confirm(t('⚠ ' + (m.name || '') + ' is on the BLACK LIST' + (m.blacklistReason ? ' (' + m.blacklistReason + ')' : '') + '.\n\nRenew him anyway?', '⚠ ' + (m.name || '') + ' في القائمة السوداء' + (m.blacklistReason ? ' (' + m.blacklistReason + ')' : '') + '.\n\nتجديد له رغم ذلك؟'))) return;
+  }
   const sports = ['MMA','Boxing','Kick Boxing','Karate','Taekwondo','Gymnastic','Football','Swimming'];
 
   // Active coaches (registration rule), keeping current coach selectable if inactive
@@ -32732,7 +32754,7 @@ PAGES.expiring = (main) => {
   const upcoming = [];
 
   for (const m of state.members) {
-    if (m.deleted) continue;  // archived members don't appear in expiring
+    if (m.deleted || m.blacklisted) continue;  // archived / black-listed members don't appear in expiring
     if (!m.expiryDate) continue;
     // Skip frozen members — their expiry was shifted, they aren't really expiring
     if (memberStatus(m) === 'Frozen') continue;
@@ -32762,7 +32784,7 @@ PAGES.expiring = (main) => {
   // list here too. Frozen/withdrawn/archived are excluded. (v6.423)
   const _readyRows = (typeof membersReadyToRenew === 'function') ? membersReadyToRenew() : [];
   const completed = _readyRows
-    .filter(r => r.m && !r.m.deleted && memberStatus(r.m) !== 'Withdrawn' && memberStatus(r.m) !== 'Frozen')
+    .filter(r => r.m && !r.m.deleted && !r.m.blacklisted && memberStatus(r.m) !== 'Withdrawn' && memberStatus(r.m) !== 'Frozen')
     .map(r => ({ m: r.m, days: (daysUntil(r.m.expiryDate) || 0), completed: true }));
   completed.sort((a, b) => a.days - b.days);
 
@@ -38704,7 +38726,9 @@ function saveRental(existingId, onDone) {
     }
     if (!rcust) {
       // Match by phone first — most reliable identifier
-      rcust = (state.rentalCustomers || []).find(c => (c.phone || '') === phone && phone);
+      // v6.1136 — same number written differently (+974 66233866 / 66233866 / a space) is the SAME customer: it used to create a second record each time
+      const _cmP = (typeof canonicalMobile === 'function') ? canonicalMobile(phone) : '';
+      rcust = (state.rentalCustomers || []).find(c => (c.phone || '') === phone && phone) || (_cmP.length >= 6 ? (state.rentalCustomers || []).find(c => canonicalMobile(c.phone) === _cmP) : null) || null;
     }
     if (!rcust) {
       // Match by name+phone for older records
