@@ -84,6 +84,19 @@ function _financeAggRaw(months) {
   const sales = (state.sales || []).reduce((tt, x) => tt + (mset.has(x.month) ? (x.paid || 0) : 0), 0);
   return { revenue, rentalRevenue, salesRevenue, rentalCount, coachingRevenue: revenue - rentalRevenue - salesRevenue, cashCollected, collected, due, salaries, expenses, cashExpenses, sales, profit: revenue - expenses - salaries };
 }
+// v6.1143 — the TOTAL net salaries of a month (everyone listed on Salaries: already paid + still to pay) = the Net total of the Salaries screen. This is the salary cost the Dashboard profit uses, so paying a coach moves money from "still to pay" to "paid" and the profit does NOT change.
+function _salariesNetTotalFor(cm) {
+  const calc = () => {
+    let amount = 0;
+    for (const c of (state.coaches || [])) {
+      const p = computeMonthlyPay(c.id, cm);
+      if (!p || !salaryRowShown(c, p, 'active')) continue;
+      amount += Number(p.net) || 0;
+    }
+    return Math.round(amount * 100) / 100;
+  };
+  return (typeof withCalcScope === 'function') ? withCalcScope(calc) : calc();
+}
 // v6.814 — Dashboard view only: costs of the CURRENT month that are owed but not paid yet (monthly rent + the unpaid Citadel share). Never stored as expenses.
 function dashUnpaidRent() {
   const raw = state.settings && state.settings.dashUnpaidRent;
@@ -207,10 +220,11 @@ function computeStats(arg) {
   let _profitAdj = 0;
   const _so = months.filter(m => m <= _cmNow && m > _closedThru).reduce((a, m) => {
     const o = _salariesOwedFor(m);
-    // v6.1129 — in an OPEN month the profit carries ONLY the salaries still to pay (what was already paid leaves it) — the owner's rule
-    _profitAdj += (typeof salariesEarnedInMonth === 'function' ? salariesEarnedInMonth(m) : 0) - o.amount;
-    return { amount: a.amount + o.amount, n: a.n + o.n };
-  }, { amount: 0, n: 0 });   // v6.1126 — NET salaries still to pay in the period's open months (same figure as the Salaries screen's Pay buttons)
+    // v6.1143 — in an OPEN month the profit carries the TOTAL net salaries (paid + still to pay), so paying a coach never changes it (owner rule)
+    const nt = _salariesNetTotalFor(m);
+    _profitAdj += (typeof salariesEarnedInMonth === 'function' ? salariesEarnedInMonth(m) : 0) - nt;
+    return { amount: a.amount + o.amount, n: a.n + o.n, net: a.net + nt };
+  }, { amount: 0, n: 0, net: 0 });   // v6.1126 — NET salaries still to pay in the period's open months (same figure as the Salaries screen's Pay buttons)
   return {
     period, months,
     currMonth: period.type === 'month' ? period.value : (period.type === 'year' ? period.value : (period.type === 'months' ? 'multi' : 'all')),
@@ -230,7 +244,7 @@ function computeStats(arg) {
     currSalaries: cur.salaries, prevSalaries: prev.salaries,
     currSales: cur.sales, prevSales: prev.sales,
     currProfit: cur.profit + _profitAdj, currProfitAccrual: cur.profit, prevProfit: prev.profit,   // v6.1129 — the profit counts only what is still to pay in the open months
-    salOwed: _so.amount, salOwedN: _so.n,
+    salOwed: _so.amount, salOwedN: _so.n, salNetTotal: Math.round(_so.net * 100) / 100,
     unpaidRent: _unpaid.rent, unpaidCitadel: _unpaid.citadel, unpaidAdvertising: _unpaid.advertising || 0, unpaidTotal: _unpaid.total,
     activeMembers: _mc.active, expiredMembers: _mc.expired, completedMembers: _mc.completed, frozenMembers: _mc.frozen, withdrawnMembers: _mc.withdrawn,
     totalMembers: activeMembersList.length,
@@ -955,7 +969,7 @@ PAGES.dashboard = (main) => {
         <div class="kpi-label" title="${t('Operating expenses PLUS the salaries still to pay (NET, after advances and what was already paid) PLUS the unpaid rent / Citadel. This differs from the Expenses screen, which shows cash actually PAID OUT.', 'مصروفات التشغيل + المرتبات المتبقية للدفع (الصافي بعد السلف وما دُفع) + الإيجار وسيتادل غير المدفوعين. يختلف عن شاشة المصروفات التي تعرض النقد المدفوع فعلياً.')}">${t('Total Expenses','إجمالي المصروفات')} (${s.periodShort})</div>
         <div class="kpi-value num">${fmt(s.currExpenses + (s.currSalaries - (s.currProfit - s.currProfitAccrual)) + s.unpaidTotal)} <span style="font-size:13px;color:var(--text-dim);font-weight:500">QAR · ${t('owed', 'مستحق')}</span></div>
         <div class="kpi-delta flat" title="${t('Cash paid out = what the Expenses screen shows (all recorded expenses this month, incl. salary payments entered).', 'النقد المدفوع = ما تعرضه شاشة المصروفات (كل المصروفات المسجّلة هذا الشهر شاملة رواتب مدفوعة).')}">💵 ${fmt(s.currCashExpenses)} ${t('cash paid', 'مدفوع نقداً')}</div>
-        ${s.salOwedN > 0 ? `<div class="kpi-delta flat" style="margin-top:4px;font-weight:700;cursor:pointer" onclick="event.stopPropagation();navigate('salaries')" title="${t('NET salaries still to pay, person by person, exactly as the Salaries screen shows them (after advances, late adjustments and what was already paid).  A person with a negative balance (advance more than pay) is not counted here. The Net Profit below counts ONLY this figure for the open months (what was already paid is not in it). Click to open the Salaries screen.', 'صافي المرتبات المتبقية للدفع، شخصًا بشخص، كما تعرضها شاشة المرتبات (بعد السلف والتعديلات المتأخرة وما دُفع). من رصيده سالب (سلفة أكبر من راتبه) غير محسوب هنا. صافي الربح بالأسفل يحسب هذا الرقم فقط للأشهر المفتوحة (ما دُفع غير محسوب فيه). اضغط لفتح شاشة المرتبات.')}">👥 ${fmt(s.salOwed)} ${t('net salaries still to pay', 'صافي المرتبات المتبقية')} · ${s.salOwedN} ${t('people', 'أشخاص')}</div>` : ''}
+        ${(s.salOwedN > 0 || Math.abs(s.salNetTotal || 0) > 0.5) ? `<div class="kpi-delta flat" style="margin-top:4px;font-weight:700;cursor:pointer" onclick="event.stopPropagation();navigate('salaries')" title="${t('NET salaries still to pay, person by person, exactly as the Salaries screen shows them (after advances, late adjustments and what was already paid).  A person with a negative balance (advance more than pay) is not counted here. The Net Profit below counts the TOTAL net salaries (paid + still to pay), so paying a coach does not change it. Click to open the Salaries screen.', 'صافي المرتبات المتبقية للدفع، شخصًا بشخص، كما تعرضها شاشة المرتبات (بعد السلف والتعديلات المتأخرة وما دُفع). من رصيده سالب (سلفة أكبر من راتبه) غير محسوب هنا. صافي الربح بالأسفل يحسب إجمالي صافي المرتبات (المدفوع + المتبقي)، فدفع مرتب مدرب لا يغيّره. اضغط لفتح شاشة المرتبات.')}">👥 ${fmt(s.salNetTotal)} ${t('net salaries', 'صافي المرتبات')} · ${fmt(s.salOwed)} ${t('still to pay', 'متبقي')} · ${s.salOwedN} ${t('people', 'أشخاص')}</div>` : ''}
         ${s.unpaidTotal > 0 ? `<div class="kpi-delta flat" style="margin-top:4px" title="${t('Owed but not paid yet, added to this card and to Net Profit on the Dashboard only (nothing is recorded as an expense): the monthly rent, the Citadel share and the marketing share (25% of the income above 52,000) still unpaid.', 'مستحق ولم يُدفع بعد، يُضاف لهذا الكارت وصافي الربح في لوحة المعلومات فقط (لا يُسجَّل كمصروف): إيجار الشهر + حصة سيتادل + حصة التسويق (25% من الدخل فوق 52,000) غير المدفوعة.')}">⏳ ${fmt(s.unpaidRent)} ${t('rent', 'إيجار')} + ${fmt(s.unpaidCitadel)} Citadel${s.unpaidAdvertising > 0.004 ? ` + ${fmt(s.unpaidAdvertising)} ${t('Marketing 25%', 'تسويق 25%')}` : ''} ${t('not paid yet', 'لم تُدفع بعد')}${currentRole() === 'admin' ? ` <a href="#" onclick="event.stopPropagation();window.dashEditUnpaidRent();return false" title="${t('Change the monthly rent amount', 'تغيير مبلغ الإيجار الشهري')}">✎</a>` : ''}</div>` : ''}
       </div>
       <div class="kpi ${(s.currProfit - s.unpaidTotal) >= 0 ? 'green' : 'red'}" style="cursor:pointer" onclick="navigate('reports')" title="${t('Click to open the Reports', 'اضغط لفتح التقارير')}${s.unpaidTotal > 0 ? ' · ' + t('after the unpaid rent + Citadel shown on the expenses card', 'بعد الإيجار وسيتادل غير المدفوعين الظاهرين في كارت المصروفات') : ''}">
@@ -9319,15 +9333,29 @@ PAGES.citadel = (main) => {
 
 // ═══ CITADEL REPORT (v6.1075) — the Citadel screen with the share CAPPED per month (default 1,500; settings.citadelCap). The original Citadel screen is untouched.
 function citadelCap() { const c = Number(state.settings && state.settings.citadelCap); return (c > 0) ? c : 1500; }
-// v6.1083 — a month's Citadel share, invoice by invoice from the oldest: it stops at the invoice that takes the share past the cap and that invoice counts IN FULL (so the share can be a little above the cap)
-function citadelMonthShare(m) {
-  const raw = Number(state.settings && state.settings.citadelRate), rate = (isNaN(raw) || raw < 0) ? 30 : raw, cap = citadelCap();
-  const c = citadelCompute([m]);
-  const ds = (c.details || []).slice().sort((p, q) => String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref)));
-  let run = 0;
-  for (let i = 0; i < ds.length; i++) { run += (Number(ds[i].amount) || 0) * rate / 100; if (run >= cap - 0.004) return { share: Math.round(run * 100) / 100, hit: ds[i], n: i + 1 }; }
-  return { share: Math.round(c.grand * rate / 100 * 100) / 100, hit: null, n: 0 };
+// v6.1140 — the agreement with Citadel is a MONTHLY AMOUNT (about 1,100): the owner types the agreed figure for each month (settings.citadelAgreed[ym]); a month without one uses settings.citadelAgreedDefault (1,100). The real income is shown beside it, nothing is picked from the invoices.
+function citadelAgreedDefault() { const d = Number(state.settings && state.settings.citadelAgreedDefault); return (state.settings && state.settings.citadelAgreedDefault != null && isFinite(d) && d >= 0) ? d : 1100; }
+function citadelAgreed(m) {
+  const map = (state.settings && state.settings.citadelAgreed) || {};
+  const v = map[m];
+  return (v != null && v !== '' && isFinite(Number(v)) && Number(v) >= 0) ? Number(v) : citadelAgreedDefault();
 }
+function citadelMonthShare(m) {
+  const c = citadelCompute([m]);
+  if (!(c.grand > 0.004)) return { share: 0, hit: null, n: 0 };   // a month with no Football / Swimming income owes nothing
+  return { share: Math.round(citadelAgreed(m) * 100) / 100, hit: null, n: 0 };
+}
+window.citadelSetAgreed = function (m, v) {   // admin only
+  if (currentRole() !== 'admin') return false;
+  if (v == null || String(v).trim() === '') return false;   // a blank box is not 0
+  const n = Math.round(Number(v));
+  if (!isFinite(n) || n < 0 || n > 1000000) return false;
+  if (!state.settings) state.settings = {};
+  if (!state.settings.citadelAgreed || typeof state.settings.citadelAgreed !== 'object') state.settings.citadelAgreed = {};
+  state.settings.citadelAgreed[m] = n;
+  if (typeof audit === 'function') { try { audit('citadel.agreed', 'settings', 'Citadel agreed amount ' + m + ' = ' + n, { month: m, amount: n }); } catch (_) {} }
+  return true;
+};
 function citadelCappedShare(months) {
   let sum = 0;
   for (const m of (months || [])) sum += citadelMonthShare(m).share;
@@ -9342,7 +9370,7 @@ function citadelReportData(RATE, CAP) {
   Object.keys(by).forEach(m => { let run = 0, stop = false; by[m].slice().sort((p, q) => String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref))).forEach((d, i) => { if (stop) { after.add(d); return; } run += (Number(d.amount) || 0) * RATE / 100; if (run >= CAP - 0.004) { stop = true; hit.set(d, i + 1); } }); });
   const counted = base.details.filter(d => !after.has(d)).sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref)));   // oldest first: the invoice that passes the cap is the last of its month
   const share = citadelCappedShare(sel);
-  return Object.assign({}, base, { counted, hit, after, share, rawShare: base.grand * RATE / 100, paidToCompany: citadelPaidToCompany(window._citMonths || []) });
+  return Object.assign({}, base, { counted: [], hit: new Map(), after: new Set(), share, rawShare: base.grand * RATE / 100, paidToCompany: citadelPaidToCompany(window._citMonths || []) });   // v6.1140 — the share is the agreed monthly amount; no invoice list
 }
 function citadelReportXlsx(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
   if (!window.XlsxMini || typeof window.XlsxMini.downloadFile !== 'function') { toast(t('Excel export unavailable', 'تصدير Excel غير متاح'), 'error'); return; }
@@ -9355,7 +9383,7 @@ function citadelReportXlsx(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
   summary.push(['By category', 'Amount', '', '', `Company (${RATE}%)`]);
   citadelCategories({ GROUPS, agg }).forEach(c => summary.push([c.label, r2(c.amount), '', '', r2(c.amount * RATE / 100)]));
   summary.push([]);
-  summary.push([`Company share — each month stops at the invoice that passes ${CAP}`, '', '', '', r2(share)]);
+  summary.push(['Company share — the agreed amount per month', '', '', '', r2(share)]);
   summary.push(['Collected from members', '', '', '', r2(paid || 0)]);
   summary.push(['Paid to company', '', '', '', r2(paidToCompany)]);
   summary.push(['Balance due to company', '', '', '', r2(share - paidToCompany)]);
@@ -9363,7 +9391,8 @@ function citadelReportXlsx(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
   counted.forEach((d, i) => inv.push([i + 1, d.month, d.date || '', d.ref, d.customer, d.group.label, d.type === 'rent' ? 'Rent' : 'Membership', d.sport || '', r2(d.amount), hit.has(d) ? 'cap reached #' + hit.get(d) : '']));
   const tag = (window._citMonths && window._citMonths.length) ? window._citMonths.slice().sort().join('_') : 'all-months';
   try {
-    window.XlsxMini.downloadFile(`citadel-report-${tag}.xlsx`, { sheets: [{ name: 'Summary', rows: summary }, { name: 'Invoices', rows: inv }] });
+    const agr = [['Month', 'Income (QAR)', `Income × ${RATE}%`, 'Agreed amount']]; capRows.forEach(x => agr.push([x.m, r2(x.g), r2(x.r), r2(x.c)]));
+    window.XlsxMini.downloadFile(`citadel-report-${tag}.xlsx`, { sheets: [{ name: 'Summary', rows: summary }, { name: 'Agreed per month', rows: agr }] });
     toast(t(`Exported ${counted.length} lines to Excel`, `تم تصدير ${counted.length} بند إلى Excel`), 'success');
   } catch (err) { toast(t('Excel export failed', 'فشل تصدير Excel') + ': ' + ((err && err.message) || err), 'error'); }
 }
@@ -9387,7 +9416,7 @@ function citadelReportPdf(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
       .settle{width:auto;min-width:340px;margin:14px 0} .settle td{padding:7px 10px} .settle td.lab{color:#444} .settle tr.tot td{font-weight:800;border-top:2px solid #ddd}
       @media print{body{padding:16px}}</style></head><body>
     <div class="hd"><div><div class="logo">★ Black Stars</div><div style="color:#666;font-size:11px">Sports Club · Waab, Doha</div></div>
-      <div style="text-align:right"><div style="font-weight:700">🏛 CITADEL REPORT — COMPANY SHARE</div><div style="color:#666;font-size:11px">${escapeHtml(scopeLabel || '')} · ${RATE}% · ${t('stops at the invoice that passes', 'تقف عند الفاتورة اللي تعدّي')} ${fmt(CAP)} ${t('a month', 'في الشهر')} · ${t('Generated', 'صدر')} ${fmtDate(TODAY)}</div></div></div>
+      <div style="text-align:right"><div style="font-weight:700">🏛 CITADEL REPORT — COMPANY SHARE</div><div style="color:#666;font-size:11px">${escapeHtml(scopeLabel || '')} · ${RATE}% · ${t('agreed monthly amount', 'المبلغ الشهري المتفق عليه')} · ${t('Generated', 'صدر')} ${fmtDate(TODAY)}</div></div></div>
     <h2>Summary by category</h2>
     <table><thead><tr><th>Category</th><th class="n">Amount</th><th class="n">Company (${RATE}%)</th></tr></thead>
       <tbody>${catRowsPdf}</tbody>
@@ -9401,12 +9430,12 @@ function citadelReportPdf(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
     <table class="settle"><tbody>
       <tr><td class="lab">${t('Total revenue (billed)', 'إجمالي الإيراد (مفوتر)')}</td><td class="n">${fmt(grand)}</td></tr>
       <tr><td class="lab">${t('Collected from members', 'المحصّل من الأعضاء')}</td><td class="n" style="color:#059669">${fmt(paid || 0)}</td></tr>
-      <tr><td class="lab">${t('Company share', 'حصة الشركة')} (${RATE}%, ${t('after the cap', 'بعد السقف')})</td><td class="n" style="color:#dc2626">${fmt(share)}</td></tr>
+      <tr><td class="lab">${t('Company share', 'حصة الشركة')} (${t('agreed amount', 'المبلغ المتفق عليه')})</td><td class="n" style="color:#dc2626">${fmt(share)}</td></tr>
       <tr><td class="lab">${t('Paid to company', 'المدفوع للشركة')}</td><td class="n" style="color:#059669">${fmt(paidToCompany)}</td></tr>
       <tr class="tot"><td class="lab">${t('Balance due to company', 'المتبقي للشركة')}</td><td class="n" style="color:${balanceDue > 0.5 ? '#dc2626' : '#059669'}">${fmt(balanceDue)}</td></tr>
     </tbody></table>
-    <h2>Contributing invoices (${counted.length}${after.size ? ' · ' + after.size + ' ' + t('later lines not counted', 'بند لاحق غير محسوب') : ''})</h2>
-    <table><thead><tr><th>#</th><th>Month</th><th>Date</th><th>Invoice</th><th>Customer</th><th>Activity</th><th>Type</th><th class="n">Amount</th></tr></thead><tbody>${detRows}</tbody></table>
+    <h2>${t('Agreed amount per month', 'المبلغ المتفق عليه لكل شهر')}</h2>
+    <table><thead><tr><th>${t('Month', 'الشهر')}</th><th class="n">${t('Income', 'الدخل')}</th><th class="n">${t('Income', 'الدخل')} × ${RATE}%</th><th class="n">${t('Agreed amount', 'المبلغ المتفق عليه')}</th></tr></thead><tbody>${capRows.map(x => `<tr><td>${escapeHtml(fmtMonth(x.m))}</td><td class="n">${fmt(x.g)}</td><td class="n">${fmt(x.r)}</td><td class="n b">${fmt(x.c)}</td></tr>`).join('')}</tbody></table>
     </body></html>`);
   w.document.close();
   setTimeout(() => { try { w.print(); } catch (_) {} }, 350);
@@ -9482,7 +9511,7 @@ PAGES.citadelreport = (main) => {
   main.innerHTML = `
     <div class="topbar">
       <div>
-        <h1>🏛 Citadel Report — ${t('share stops at the invoice that passes', 'الحصة تقف عند الفاتورة اللي تعدّي')} ${fmt(CAP)} ${t('a month', 'في الشهر')}</h1>
+        <h1>🏛 Citadel Report — ${t('agreed monthly amount', 'المبلغ الشهري المتفق عليه')}</h1>
         <div class="subtitle">${t('The club pays the facility company a share of all Football + Swimming revenue (membership + rent) under a running contract', 'يدفع النادي لشركة المرافق حصة من كل إيرادات كرة القدم والسباحة (اشتراك + إيجار) بموجب عقد جارٍ')}</div>
       </div>
       <div class="topbar-actions" style="display:flex;gap:8px;align-items:center">
@@ -9522,31 +9551,21 @@ PAGES.citadelreport = (main) => {
           <td colspan="2">${t('TOTAL', 'الإجمالي')}</td>
           <td class="text-right num" style="font-size:15px">${fmt(grand)}</td>
           <td class="text-right num" style="color:var(--red);font-size:15px">${fmt(rawShare)}</td>
-        </tr><tr style="font-weight:800"><td colspan="3">${t('Citadel share — each month stops at the invoice that passes', 'حصة سيتاديل — كل شهر يقف عند الفاتورة اللي تعدّي')} ${fmt(CAP)}</td><td class="text-right num" style="color:var(--red);font-size:15px">${fmt(share)}</td></tr></tfoot>
+        </tr><tr style="font-weight:800"><td colspan="3">${t('Citadel share — the agreed amount per month', 'حصة سيتاديل — المبلغ المتفق عليه لكل شهر')}</td><td class="text-right num" style="color:var(--red);font-size:15px">${fmt(share)}</td></tr></tfoot>
       </table></div>
     </div>
 
     <div class="card cit-fold" style="margin-top:16px">
       <div class="card-header"><div>
-        <div class="card-title">${t('Contributing invoices', 'الفواتير المساهمة')}</div>
-        <div class="card-subtitle">${fDetails.length} ${t('invoice lines counted — each month stops at the invoice where its share passes', 'بند محسوب — كل شهر يقف عند الفاتورة اللي حصته تعدّي فيها')} ${fmt(CAP)}${_after.size ? ' · ' + _after.size + ' ' + t('later lines are not counted', 'بند لاحق غير محسوب') : ''}</div>
-      </div>
-    </div>
+        <div class="card-title">${t('Agreed amount per month', 'المبلغ المتفق عليه لكل شهر')}</div>
+        <div class="card-subtitle">${t('Type what you and Citadel agreed for each month (default', 'اكتب المبلغ المتفق عليه مع سيتاديل لكل شهر (الافتراضي')} ${fmt(citadelAgreedDefault())}). ${t('The real income is shown beside it.', 'والدخل الفعلي ظاهر بجانبه.')}</div>
+      </div></div>
       <div class="table-wrap"><table>
-        <thead><tr>
-          <th style="width:36px;text-align:center">#</th>
-          <th>${t('Month', 'الشهر')}</th>
-          <th>${t('Date', 'التاريخ')}</th>
-          <th>${t('Invoice', 'الفاتورة')}</th>
-          <th>${t('Customer', 'العميل')}</th>
-          <th>${t('Activity', 'النشاط')}</th>
-          <th>${t('Type', 'النوع')}</th>
-          <th class="text-right">${t('Amount (QAR)', 'المبلغ')}</th>
-        </tr>${cfRow}</thead>
-        <tbody>${detailRows}</tbody>
+        <thead><tr><th>${t('Month', 'الشهر')}</th><th class="text-right">${t('Income', 'الدخل')}</th><th class="text-right">${t('Income', 'الدخل')} × ${RATE}%</th><th class="text-right">${t('Agreed amount', 'المبلغ المتفق عليه')}</th></tr></thead>
+        <tbody>${capRows.length ? capRows.map(x => '<tr><td>' + escapeHtml(fmtMonth(x.m)) + '</td><td class="text-right num">' + fmt(x.g) + '</td><td class="text-right num text-mute">' + fmt(x.r) + '</td><td class="text-right"><input class="cit-agreed" data-m="' + x.m + '" type="number" min="0" step="1" value="' + Math.round(x.c) + '" style="width:110px;text-align:right" /></td></tr>').join('') : '<tr><td colspan="4" class="text-mute" style="text-align:center">' + t('No Football / Swimming income in the selected months', 'لا دخل كرة قدم / سباحة في الأشهر المختارة') + '</td></tr>'}</tbody>
       </table></div>
-      <div id="cit-pagination"></div>
     </div>`;
+
 
   bindMonthMulti('cit-month', (mSel) => { window._citMonths = mSel; PAGES.citadelreport(main); });
   try { _wireCardCollapse({ querySelectorAll: () => main.querySelectorAll('.cit-fold') }); } catch (_) {}   // v6.1083 — the sections fold / unfold
@@ -9561,7 +9580,7 @@ PAGES.citadelreport = (main) => {
       }, isSel ? 0 : 250);
     });
   });
-  renderPagination('cit-pagination', _pg, fDetails.length, () => PAGES.citadelreport(main));
+  main.querySelectorAll('.cit-agreed').forEach(inp => inp.addEventListener('change', e => { if (citadelSetAgreed(e.target.dataset.m, e.target.value)) { save(); PAGES.citadelreport(main); } else { toast(t('Enter a whole number, 0 or more', 'اكتب رقمًا صحيحًا 0 أو أكثر'), 'error'); PAGES.citadelreport(main); } }));
   $('#cit-rate')?.addEventListener('change', e => {
     const v = parseFloat(e.target.value);
     if (!isNaN(v) && v >= 0 && v <= 100) { state.settings.citadelRate = v; save(); PAGES.citadelreport(main); }
@@ -29547,6 +29566,33 @@ window._attPdfSubscription = function(memberId) {
 };
 
 
+// v6.1141 — Member History: what each package REALLY is today. The stored status comes from the import ('from sheet') and never moves, so a package that ended in August still said "active".
+// Status is derived from the dates + the classes used; classes come from the live attendance (same source as the member card); the invoice gives the balance still due.
+window.histSubInfo = function (m, s, subsOfSameSport) {
+  const stored = String(s.status || '').toLowerCase();
+  let att = 0, tot = 0;
+  try {
+    tot = (typeof subClassLimit === 'function' ? parseInt(subClassLimit(s)) : parseInt(s.totalClasses)) || 0;
+    const w = (typeof subAttendanceWindow === 'function') ? subAttendanceWindow(m, s) : { from: s.start || null, to: s.end || null };
+    const live = (typeof subLiveAttendance === 'function') ? subLiveAttendance(m, s, w) : null;
+    att = live && live.total > 0 ? (live.y || 0) : (parseInt(s.attendedClasses) || 0);
+  } catch (_) { att = parseInt(s.attendedClasses) || 0; }
+  const ended = !!s.end && s.end < TODAY, notStarted = !!s.start && s.start > TODAY;
+  const finished = tot > 0 && att >= tot;
+  let status;
+  if (s.switchedAwayTo) status = 'Switched';
+  else if (stored === 'withdrawn') status = 'Withdrawn';
+  else if (notStarted) status = 'Upcoming';
+  else if (finished) status = 'Completed';
+  else if (ended) status = 'Expired';
+  else status = 'Active';
+  let days = null;
+  if (s.start && s.end) days = Math.round((new Date(s.end) - new Date(s.start)) / 86400000);
+  const inv = s.invoiceNumber ? (state.invoices || []).find(i => i && !i.deleted && i.ref === s.invoiceNumber) : null;
+  let balance = 0;
+  try { if (inv) balance = Math.max(0, Math.round(invoiceBalance(inv) * 100) / 100); } catch (_) {}
+  return { status, att: Math.min(att, tot || att), tot, days, invoiceRef: inv ? inv.ref : (s.invoiceNumber || ''), invoiceId: inv ? inv.id : null, balance };
+};
 PAGES.history = (main) => {
   let state2 = { selectedId: null, search: '' };
 
@@ -29593,8 +29639,21 @@ PAGES.history = (main) => {
     // Aggregate stats
     const totalSubs = subs.length;
     const totalPaid = subs.reduce((s, x) => s + (x.amountPaid || 0), 0);
-    const activeSubs = subs.filter(s => (s.status || '').toLowerCase() === 'active').length;
-    const expiredSubs = subs.filter(s => (s.status || '').toLowerCase() === 'expired').length;
+    const infos = subs.map(s => histSubInfo(m, s));
+    const activeSubs = infos.filter(x => x.status === 'Active').length;
+    const expiredSubs = infos.filter(x => x.status === 'Expired').length;
+    const completedSubs = infos.filter(x => x.status === 'Completed').length;
+    const _attSum = infos.reduce((a, x) => a + (x.tot > 0 ? x.att : 0), 0), _totSum = infos.reduce((a, x) => a + (x.tot > 0 ? x.tot : 0), 0);
+    const attRate = _totSum > 0 ? Math.round(_attSum / _totSum * 100) : null;
+    let dueNow = 0; try { dueNow = (typeof memberOutstanding === 'function') ? memberOutstanding(m.id) : 0; } catch (_) {}
+    // renewals: the gap between one package's end and the next package's start (same sport) — negative = renewed early
+    const _bySport = {};
+    subs.slice().sort((a, b) => (a.start || '').localeCompare(b.start || '')).forEach(s => { (_bySport[s.activity] = _bySport[s.activity] || []).push(s); });
+    const _gaps = {};
+    let _gapSum = 0, _gapN = 0;
+    Object.values(_bySport).forEach(arr => arr.forEach((s, i) => { if (i > 0 && s.start && arr[i - 1].end) { const g = Math.round((new Date(s.start) - new Date(arr[i - 1].end)) / 86400000); _gaps[(s._sid || s._rid || '') + '|' + s.start + '|' + s.activity] = g; _gapSum += g; _gapN++; } }));
+    const avgGap = _gapN ? Math.round(_gapSum / _gapN) : null;
+    const since = m.firstRegistration || m.joinDate || ((subs.length ? subs.map(s => s.start).filter(Boolean).sort()[0] : '') || '');
 
     right.innerHTML = `
       <div class="card">
@@ -29606,6 +29665,7 @@ PAGES.history = (main) => {
             <div class="mt-1">
               <span class="badge ${memberStatus(m).toLowerCase()}">${memberStatus(m)}</span>
               ${isRealPhone(m.phone) ? `<span class="text-mute" style="margin-left:8px;font-size:11px">📱 ${phoneCell(m.phone, { stop: false })}</span>` : ''}
+              ${since ? `<span class="text-mute" style="margin-left:8px;font-size:11px">📅 ${t('Member since', 'عضو منذ')} ${fmtDate(since)}</span>` : ''}
               ${m.qid ? `<span class="text-mute" style="margin-left:8px;font-size:11px">🆔 ${escapeHtml(m.qid)}</span>` : ''}
             </div>
           </div>
@@ -29638,11 +29698,14 @@ PAGES.history = (main) => {
           </div>`;
         })()}
 
-        <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:20px">
-          <div class="kpi" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">Total Subscriptions</div><div class="kpi-value" style="font-size:18px">${totalSubs}</div></div>
-          <div class="kpi green" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">Active</div><div class="kpi-value" style="font-size:18px">${activeSubs}</div></div>
-          <div class="kpi orange" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">Expired</div><div class="kpi-value" style="font-size:18px">${expiredSubs}</div></div>
-          <div class="kpi blue" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">Total Paid</div><div class="kpi-value" style="font-size:18px">${fmt(totalPaid)}</div></div>
+        <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:20px">
+          <div class="kpi" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">${t('Total Subscriptions', 'إجمالي الاشتراكات')}</div><div class="kpi-value" style="font-size:18px">${totalSubs}</div></div>
+          <div class="kpi green" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">${t('Active now', 'نشط الآن')}</div><div class="kpi-value" style="font-size:18px">${activeSubs}</div></div>
+          <div class="kpi orange" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">${t('Expired', 'منتهي')}${completedSubs ? ' · ' + t('Completed', 'مكتمل') : ''}</div><div class="kpi-value" style="font-size:18px">${expiredSubs}${completedSubs ? ' · ' + completedSubs : ''}</div></div>
+          <div class="kpi blue" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">${t('Total Paid', 'إجمالي المدفوع')}</div><div class="kpi-value" style="font-size:18px">${fmt(totalPaid)}</div></div>
+          <div class="kpi ${dueNow > 0.5 ? 'red' : ''}" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">${t('Due now', 'مستحق عليه')}</div><div class="kpi-value" style="font-size:18px">${dueNow > 0.5 ? fmt(dueNow) : '—'}</div></div>
+          <div class="kpi" style="padding:10px 12px"><div class="kpi-label" style="font-size:10px">${t('Attendance', 'نسبة الحضور')}</div><div class="kpi-value" style="font-size:18px">${attRate != null ? attRate + '%' : '—'}</div></div>
+          <div class="kpi" style="padding:10px 12px" title="${t('Average days between one package ending and the next starting (negative = renews early)', 'متوسط الأيام بين نهاية الباقة وبداية التي بعدها (سالب = يجدد مبكراً)')}"><div class="kpi-label" style="font-size:10px">${t('Avg renewal gap', 'متوسط فجوة التجديد')}</div><div class="kpi-value" style="font-size:18px">${avgGap != null ? (avgGap > 0 ? '+' : '') + avgGap + ' ' + t('d', 'يوم') : '—'}</div></div>
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
@@ -29658,31 +29721,39 @@ PAGES.history = (main) => {
                 <th>Coach</th>
                 <th>Start Date</th>
                 <th>End Date</th>
+                <th class="text-right">${t('Days', 'الأيام')}</th>
+                <th class="text-right">${t('Classes', 'الحصص')}</th>
                 <th class="text-right">Amount Paid</th>
+                <th>${t('Invoice', 'الفاتورة')}</th>
                 <th>Status</th>
                 <th class="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               ${subs.length ? subs.map((s, i) => {
-                const statusBadge = s.status
-                  ? `<span class="badge ${(s.status||'').toLowerCase() === 'expired' ? 'expired' : 'active'}">${s.status}</span>`
-                  : '<span class="text-mute">—</span>';
+                const hi = infos[i];
+                const _badgeCls = { Active: 'active', Expired: 'expired', Completed: 'completed', Withdrawn: 'expired', Switched: '', Upcoming: '' }[hi.status] || '';
+                const statusBadge = `<span class="badge ${_badgeCls}" title="${t('Worked out from the dates and the classes used', 'محسوبة من التواريخ والحصص المستخدمة')}">${hi.status}</span>`;
+                const _gap = _gaps[(s._sid || s._rid || '') + '|' + s.start + '|' + s.activity];
+                const _gapTxt = _gap == null ? '' : (_gap > 1 ? `<div class="text-mute" style="font-size:10px">⏳ ${t('after a ' + _gap + '-day gap', 'بعد فجوة ' + _gap + ' يوم')}</div>` : (_gap < -1 ? `<div class="text-mute" style="font-size:10px;color:var(--green)">⚡ ${t('renewed ' + (-_gap) + ' days early', 'جدّد قبل ' + (-_gap) + ' يوم')}</div>` : ''));
                 const coachName = s.coach || (s.coachId ? state.coaches.find(c => c.id === s.coachId)?.name : '—');
                 return `
                   <tr>
                     <td>${escapeHtml(s.activity || '—')}${s.manual ? ' <span class="badge" style="font-size:9px;padding:1px 5px">Manual</span>' : ''}</td>
                     <td>${escapeHtml(coachName || '—')}</td>
-                    <td>${s.start ? fmtDate(s.start) : '—'}</td>
+                    <td>${s.start ? fmtDate(s.start) : '—'}${_gapTxt}</td>
                     <td>${s.end ? fmtDate(s.end) : '—'}</td>
+                    <td class="text-right num">${hi.days != null ? hi.days : '—'}</td>
+                    <td class="text-right num">${hi.tot > 0 ? hi.att + ' / ' + hi.tot : '—'}</td>
                     <td class="text-right num font-bold">${s.amountPaid ? fmt(s.amountPaid) : '—'}</td>
+                    <td style="font-size:11px">${hi.invoiceRef ? escapeHtml(hi.invoiceRef) : '<span class="text-mute">—</span>'}${hi.balance > 0.5 ? `<div style="color:var(--red);font-weight:700">${t('due', 'متبقي')} ${fmt(hi.balance)}</div>` : ''}</td>
                     <td>${statusBadge}</td>
                     <td class="text-right">
                       ${s.manual ? `<button class="btn ghost sm" onclick="deleteRenewal(${m.id}, '${s._rid}')" title="Delete">🗑</button>` : '<span class="text-mute" style="font-size:10px">from sheet</span>'}
                     </td>
                   </tr>
                 `;
-              }).join('') : `<tr><td colspan="7" class="empty">No subscription history yet. Click "+ Add Renewal" to record one.</td></tr>`}
+              }).join('') : `<tr><td colspan="10" class="empty">No subscription history yet. Click "+ Add Renewal" to record one.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -32499,7 +32570,7 @@ window.openMemberHistory = function(memberId) {
 window.exportMemberHistoryCSV = function(memberId) {
   const m = state.members.find(x => x.id === memberId);
   if (!m) return;
-  const rows = [['Activity','Coach','Start Date','End Date','Amount Paid','Status','Source']];
+  const rows = [['Activity','Coach','Start Date','End Date','Days','Classes used','Classes total','Amount Paid','Invoice','Invoice due','Status','Source']];
   // Dedupe: skip renewals[] entries that already have a matching subscription
   // (those would otherwise show twice).
   const subRids = new Set((m.subscriptions || []).map(s => s._rid).filter(Boolean));
@@ -32515,8 +32586,13 @@ window.exportMemberHistoryCSV = function(memberId) {
       s.coach || (s.coachId ? (state.coaches.find(c => c.id === s.coachId)?.name || '') : ''),
       s.start || '',
       s.end || '',
+      (function () { const i = histSubInfo(m, s); return [i.days != null ? i.days : '', i.tot > 0 ? i.att : '', i.tot > 0 ? i.tot : '']; })()[0],
+      (function () { const i = histSubInfo(m, s); return i.tot > 0 ? i.att : ''; })(),
+      (function () { const i = histSubInfo(m, s); return i.tot > 0 ? i.tot : ''; })(),
       s.amountPaid || 0,
-      s.status || '',
+      histSubInfo(m, s).invoiceRef,
+      histSubInfo(m, s).balance || '',
+      histSubInfo(m, s).status,
       s._source,
     ]);
   }
