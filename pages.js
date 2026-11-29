@@ -18638,6 +18638,7 @@ window.editInvoiceQuick = function(id) {
                 <span style="font-size:9px;background:${stockColor};color:#fff;padding:1px 4px;border-radius:3px;margin-left:4px">${stockLabel}</span>
               </div>
             </div>
+            ${(_canChg && linkedExplicit.length > 1) ? `<button class="btn ghost sm" style="color:var(--red)" onclick="closeModal();removeInvoiceProduct(${inv.id}, ${_li})" title="${t('Remove this product from the invoice (back to stock)', 'حذف هذا المنتج من الفاتورة (يرجع للمخزون)')}">🗑 ${t('Delete', 'حذف')}</button>` : ''}
             ${_canChg ? `<button class="btn ghost sm" style="color:var(--accent-2)" onclick="closeModal();changeInvoiceProduct(${inv.id}, ${_li})" title="${t('Change this product / quantity / price', 'تغيير المنتج / الكمية / السعر')}">✏️ ${t('Change', 'تغيير')}</button>` : ''}
             <button class="btn ghost sm" onclick="closeModal();window.navigate('invoices');setTimeout(()=>{const q=document.querySelector('#inv-search');if(q){q.value='${escapeHtml(item.name).replace(/'/g,"\\'")}';q.dispatchEvent(new Event('input'));}},200);" title="Filter invoices by this item">→</button>
           </div>
@@ -25864,6 +25865,52 @@ window.addProductToInvoice = function(invId) {
         if (typeof audit === 'function') audit('sale.add_item', 'sale:' + s.id, qty + '× ' + p.name + ' added to ' + (inv.ref || '') + ' · +' + add + ' · paid ' + pay);
         closeModal();
         withCloudConfirm({ verify: [{ collection: 'invoices', id: inv.id }, { collection: 'sales', id: s.id }], okMsg: t('Added ' + qty + '× ' + p.name + ' · invoice total ' + fmt(inv.amount) + ' QAR', 'تمت الإضافة · إجمالي الفاتورة ' + fmt(inv.amount)), afterOk: () => render() });
+      } },
+    ],
+  });
+};
+// v6.1150 — REMOVE one product from a product invoice that has several: the line leaves the sale (its units go back to stock), the invoice total drops by the line, and money already paid above the new total is refunded (or left as an overpayment). A trace stays on the sale (s.removed).
+window.removeInvoiceProduct = function(invId, idx) {
+  if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast(t('Only admins can edit invoices', 'تعديل الفواتير للمدير فقط'), 'error'); return; }
+  const inv = (state.invoices || []).find(i => i && i.id === invId);
+  const s = inv ? (state.sales || []).find(x => x.invoiceId === inv.id) : null;
+  if (inv && guardBooksLocked(inv.month || inv.date)) return;
+  const it = s && s.items && s.items[idx];
+  if (!inv || !s || !it) { toast(t('This invoice line was not found', 'بند الفاتورة غير موجود'), 'error'); return; }
+  if ((s.items || []).length < 2) { toast(t('This is the only product on the invoice — delete the invoice or use ↩ Return', 'هذا هو المنتج الوحيد في الفاتورة — احذف الفاتورة أو استخدم ↩ مرتجع'), 'error'); return; }
+  const line = Math.round((Number(it.lineTotal) || ((Number(it.qty) || 0) * (Number(it.unitPrice) || 0))) * 100) / 100;
+  const newAmt = Math.max(0, Math.round(((Number(inv.amount) || 0) - line) * 100) / 100);
+  const paid = Math.max(0, invoicePaid(inv));
+  const excess = Math.max(0, Math.round((paid - newAmt) * 100) / 100);
+  showModal({
+    title: '🗑 ' + t('Remove product from invoice', 'حذف منتج من الفاتورة') + ' ' + escapeHtml(inv.ref || ''),
+    body: '<div style="font-size:13px;line-height:1.7">' + escapeHtml(inv.customerName || '') + '<br>' + t('Remove', 'حذف') + ' <b>' + escapeHtml(it.name || '') + ' × ' + (it.qty || 0) + '</b> (' + fmt(line) + ' QAR)?' +
+      '<br>' + t('Invoice total', 'إجمالي الفاتورة') + ': ' + fmt(inv.amount || 0) + ' → <b>' + fmt(newAmt) + '</b> · ' + t('paid', 'مدفوع') + ' ' + fmt(paid) + '</div>' +
+      (excess > 0 ? '<div class="form-row" style="margin-top:10px"><div class="field"><label>' + t('Refund now (QAR)', 'المبلغ المسترد الآن') + ' <span class="text-mute" style="font-size:10px">' + t('the customer paid ' + fmt(excess) + ' more than the new total', 'العميل دفع ' + fmt(excess) + ' أكثر من الإجمالي الجديد') + '</span></label><input id="rm-refund" type="number" min="0" max="' + paid + '" step="0.01" value="' + excess + '"></div>' +
+        '<div class="field"><label>' + t('Refunded by', 'طريقة الاسترداد') + '</label><select id="rm-method"><option value="cash">' + t('Cash', 'نقدي') + '</option><option value="card">' + t('Card', 'بطاقة') + '</option><option value="transfer">' + t('Transfer', 'تحويل') + '</option></select></div></div>' : '') +
+      '<div class="text-mute" style="font-size:11px;margin-top:8px">' + t('The units go back to stock. A cash refund leaves the drawer.', 'الوحدات ترجع للمخزون. الاسترداد النقدي يخرج من الخزنة.') + '</div>',
+    actions: [
+      { label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal },
+      { label: '🗑 ' + t('Remove', 'حذف'), class: 'btn primary', onclick: () => {
+        const refund = excess > 0 ? Math.round((parseFloat(($('#rm-refund') || {}).value) || 0) * 100) / 100 : 0;
+        if (refund < 0 || refund > paid + 0.004) { toast(t('The refund cannot exceed what was paid (' + fmt(paid) + ')', 'الاسترداد لا يتجاوز المدفوع (' + fmt(paid) + ')'), 'error'); return; }
+        const method = ($('#rm-method') || {}).value || 'cash';
+        const at = (s.items || []).indexOf(it);
+        if (at < 0 || (s.items || []).length < 2) { closeModal(); return; }
+        s.removed = s.removed || [];
+        s.removed.push({ id: Date.now(), date: TODAY, productId: it.productId, name: it.name, qty: it.qty, unitPrice: it.unitPrice, value: line, refund, method: refund > 0 ? method : null, by: (typeof currentUserName === 'function' ? currentUserName() : 'admin') });
+        s.items.splice(at, 1);
+        s.subtotal = Math.max(0, Math.round(((Number(s.subtotal) || 0) - line) * 100) / 100);
+        s.total = Math.max(0, Math.round(((Number(s.total) || 0) - line) * 100) / 100);
+        inv.amount = newAmt;
+        if (refund > 0) { const row = recordPayment(inv, { amount: -refund, date: TODAY, method }); if (row) { row.refund = true; row.note = 'Product removed from invoice'; } }
+        s.balance = Math.max(0, Math.round((inv.amount - invoicePaid(inv)) * 100) / 100);
+        s.paid = Math.max(0, Math.round((s.total - s.balance) * 100) / 100);
+        stampUpdate(inv);
+        if (typeof stampUpdate === 'function') stampUpdate(s);
+        if (typeof audit === 'function') audit('sale.remove_item', 'sale:' + s.id, (it.qty || 0) + '× ' + (it.name || '') + ' removed from ' + (inv.ref || '') + ' · −' + line + ' · refunded ' + refund + ' ' + method);
+        closeModal();
+        withCloudConfirm({ verify: [{ collection: 'invoices', id: inv.id }, { collection: 'sales', id: s.id }], okMsg: t('Removed · back in stock · invoice total ' + fmt(inv.amount) + ' QAR', 'تم الحذف · رجع للمخزون · إجمالي الفاتورة ' + fmt(inv.amount)), afterOk: () => render() });
       } },
     ],
   });
@@ -34589,6 +34636,7 @@ PAGES.coachsalary = (main) => {
       ? `<span class="badge" style="background:rgba(245,158,11,.16);color:#b45309;font-weight:700">🟠 ${t('Partial', 'جزئي')} ${fmt(pay.paidTotal || 0)}/${fmt(pay.paidTarget || 0)}</span>`
       : `<span class="badge">${t('Pending', 'قيد الدفع')}</span>`;
 
+  const _todayEarn = (typeof coachTodayEarned === 'function') ? coachTodayEarned(coach.id, TODAY) : 0;   // v6.1151 — what he earned TODAY only
   main.innerHTML = `
     <div class="topbar">
       <div style="display:flex;align-items:center;gap:12px">
@@ -34605,6 +34653,7 @@ PAGES.coachsalary = (main) => {
     <div class="text-mute" style="font-size:12px;margin:-4px 0 12px">👁 ${t('Read-only — your earned pay. Payment is recorded by the admin.', 'للعرض فقط — ما استحققته. يسجّل المشرف الدفع.')}</div>
 
     <div class="kpi-grid" style="margin-bottom:16px">
+      <div class="kpi"><div class="kpi-icon">☀️</div><div class="kpi-label">${t('Today\'s income', 'دخل اليوم')} · ${fmtDate(TODAY)}</div><div class="kpi-value num" style="color:${_todayEarn > 0 ? 'var(--green)' : 'var(--text-mute)'}">${_todayEarn > 0 ? fmt(_todayEarn) : '—'}</div><div class="kpi-delta flat">${t('earned from today\'s classes only', 'من حصص اليوم فقط')}</div></div>
       <div class="kpi"><div class="kpi-icon">🧾</div><div class="kpi-label">${t('Net this month', 'الصافي هذا الشهر')} · ${fmtMonth(sel)}</div><div class="kpi-value num" style="color:${(pay.net || 0) < 0 ? 'var(--red)' : 'var(--green)'}">${fmt(pay.net || 0)}</div><div class="kpi-delta flat">${badge}</div></div>
       <div class="kpi"><div class="kpi-icon">⏳</div><div class="kpi-label">${t('Pending commission', 'عمولة معلّقة')}</div><div class="kpi-value num" style="color:var(--accent-2)">${fmt(pay.commissionPending || 0)}</div><div class="kpi-delta flat">${t('paid as attended', 'تُدفع عند الحضور')}</div></div>
       <div class="kpi"><div class="kpi-icon">➖</div><div class="kpi-label">${t('Advances', 'السلف')}</div><div class="kpi-value num">${(pay.advance || 0) > 0 ? '−' + fmt(pay.advance) : '—'}</div><div class="kpi-delta flat">${t('already taken this month', 'مأخوذة هذا الشهر')}</div></div>
