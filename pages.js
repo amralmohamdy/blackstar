@@ -9370,7 +9370,8 @@ function citadelReportData(RATE, CAP) {
   Object.keys(by).forEach(m => { let run = 0, stop = false; by[m].slice().sort((p, q) => String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref))).forEach((d, i) => { if (stop) { after.add(d); return; } run += (Number(d.amount) || 0) * RATE / 100; if (run >= CAP - 0.004) { stop = true; hit.set(d, i + 1); } }); });
   const counted = base.details.filter(d => !after.has(d)).sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref)));   // oldest first: the invoice that passes the cap is the last of its month
   const share = citadelCappedShare(sel);
-  return Object.assign({}, base, { counted: [], hit: new Map(), after: new Set(), share, rawShare: base.grand * RATE / 100, paidToCompany: citadelPaidToCompany(window._citMonths || []) });   // v6.1140 — the share is the agreed monthly amount; no invoice list
+  const _all = base.details.slice().sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref)));
+  return Object.assign({}, base, { counted: _all, hit: new Map(), after: new Set(), share, rawShare: base.grand * RATE / 100, paidToCompany: citadelPaidToCompany(window._citMonths || []) });   // v6.1140 — the share is the agreed monthly amount; no invoice list
 }
 function citadelReportXlsx(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
   if (!window.XlsxMini || typeof window.XlsxMini.downloadFile !== 'function') { toast(t('Excel export unavailable', 'تصدير Excel غير متاح'), 'error'); return; }
@@ -9392,7 +9393,7 @@ function citadelReportXlsx(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
   const tag = (window._citMonths && window._citMonths.length) ? window._citMonths.slice().sort().join('_') : 'all-months';
   try {
     const agr = [['Month', 'Income (QAR)', `Income × ${RATE}%`, 'Agreed amount']]; capRows.forEach(x => agr.push([x.m, r2(x.g), r2(x.r), r2(x.c)]));
-    window.XlsxMini.downloadFile(`citadel-report-${tag}.xlsx`, { sheets: [{ name: 'Summary', rows: summary }, { name: 'Agreed per month', rows: agr }] });
+    window.XlsxMini.downloadFile(`citadel-report-${tag}.xlsx`, { sheets: [{ name: 'Summary', rows: summary }, { name: 'Agreed per month', rows: agr }, { name: 'Invoices', rows: inv }] });
     toast(t(`Exported ${counted.length} lines to Excel`, `تم تصدير ${counted.length} بند إلى Excel`), 'success');
   } catch (err) { toast(t('Excel export failed', 'فشل تصدير Excel') + ': ' + ((err && err.message) || err), 'error'); }
 }
@@ -9436,6 +9437,8 @@ function citadelReportPdf(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
     </tbody></table>
     <h2>${t('Agreed amount per month', 'المبلغ المتفق عليه لكل شهر')}</h2>
     <table><thead><tr><th>${t('Month', 'الشهر')}</th><th class="n">${t('Income', 'الدخل')}</th><th class="n">${t('Income', 'الدخل')} × ${RATE}%</th><th class="n">${t('Agreed amount', 'المبلغ المتفق عليه')}</th></tr></thead><tbody>${capRows.map(x => `<tr><td>${escapeHtml(fmtMonth(x.m))}</td><td class="n">${fmt(x.g)}</td><td class="n">${fmt(x.r)}</td><td class="n b">${fmt(x.c)}</td></tr>`).join('')}</tbody></table>
+    <h2>${t('Invoices of the period', 'فواتير الفترة')} (${counted.length})</h2>
+    <table><thead><tr><th>#</th><th>Month</th><th>Date</th><th>Invoice</th><th>Customer</th><th>Activity</th><th>Type</th><th class="n">Amount</th></tr></thead><tbody>${detRows}</tbody></table>
     </body></html>`);
   w.document.close();
   setTimeout(() => { try { w.print(); } catch (_) {} }, 350);
@@ -9485,9 +9488,7 @@ PAGES.citadelreport = (main) => {
     && (!CF.customer || String(d.customer || '').toLowerCase().includes(String(CF.customer).toLowerCase()))
     && (!CF.act || d.group.key === CF.act) && (!CF.type || d.type === CF.type)
     && (!CF.amount || (String(d.amount) + ' ' + fmt(d.amount)).includes(String(CF.amount)));
-  const _hit = new Map(), _after = new Set();   // v6.1076 — per month, invoice by invoice: the one where the share reaches the cap, and every one after it
-  { const _by = {}; details.forEach(d => { (_by[d.month] = _by[d.month] || []).push(d); });
-    Object.keys(_by).forEach(m => { let run = 0, hit = false; _by[m].slice().sort((p, q) => String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref))).forEach((d, i) => { if (hit) { _after.add(d); return; } run += (Number(d.amount) || 0) * RATE / 100; if (run >= CAP - 0.004) { hit = true; _hit.set(d, i + 1); } }); }); }
+  const _hit = new Map(), _after = new Set();   // v6.1145 — no invoice is left out: the list is ALL the real invoices of the period
   const fDetails = details.filter(d => !_after.has(d)).sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref))).filter(_cfPass);
   const fTotal = fDetails.reduce((s, d) => s + (Number(d.amount) || 0), 0);
   const _pg = window._citPg = window._citPg || makePager(20), pageRows = paginate(fDetails, _pg), _off = _pg.size === 'all' ? 0 : (_pg.page - 1) * _pg.size;
@@ -9564,6 +9565,28 @@ PAGES.citadelreport = (main) => {
         <thead><tr><th>${t('Month', 'الشهر')}</th><th class="text-right">${t('Income', 'الدخل')}</th><th class="text-right">${t('Income', 'الدخل')} × ${RATE}%</th><th class="text-right">${t('Agreed amount', 'المبلغ المتفق عليه')}</th></tr></thead>
         <tbody>${capRows.length ? capRows.map(x => '<tr><td>' + escapeHtml(fmtMonth(x.m)) + '</td><td class="text-right num">' + fmt(x.g) + '</td><td class="text-right num text-mute">' + fmt(x.r) + '</td><td class="text-right"><input class="cit-agreed" data-m="' + x.m + '" type="number" min="0" step="1" value="' + Math.round(x.c) + '" style="width:110px;text-align:right" /></td></tr>').join('') : '<tr><td colspan="4" class="text-mute" style="text-align:center">' + t('No Football / Swimming income in the selected months', 'لا دخل كرة قدم / سباحة في الأشهر المختارة') + '</td></tr>'}</tbody>
       </table></div>
+    </div>
+
+    <div class="card cit-fold" style="margin-top:16px">
+      <div class="card-header"><div>
+        <div class="card-title">${t('Contributing invoices', 'الفواتير المساهمة')}</div>
+        <div class="card-subtitle">${fDetails.length} ${t('invoice lines of the period — all of them', 'بند فاتورة في الفترة — كلها')}</div>
+      </div>
+    </div>
+      <div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:36px;text-align:center">#</th>
+          <th>${t('Month', 'الشهر')}</th>
+          <th>${t('Date', 'التاريخ')}</th>
+          <th>${t('Invoice', 'الفاتورة')}</th>
+          <th>${t('Customer', 'العميل')}</th>
+          <th>${t('Activity', 'النشاط')}</th>
+          <th>${t('Type', 'النوع')}</th>
+          <th class="text-right">${t('Amount (QAR)', 'المبلغ')}</th>
+        </tr>${cfRow}</thead>
+        <tbody>${detailRows}</tbody>
+      </table></div>
+      <div id="cit-pagination"></div>
     </div>`;
 
 
@@ -9580,6 +9603,7 @@ PAGES.citadelreport = (main) => {
       }, isSel ? 0 : 250);
     });
   });
+  renderPagination('cit-pagination', _pg, fDetails.length, () => PAGES.citadelreport(main));
   main.querySelectorAll('.cit-agreed').forEach(inp => inp.addEventListener('change', e => { if (citadelSetAgreed(e.target.dataset.m, e.target.value)) { save(); PAGES.citadelreport(main); } else { toast(t('Enter a whole number, 0 or more', 'اكتب رقمًا صحيحًا 0 أو أكثر'), 'error'); PAGES.citadelreport(main); } }));
   $('#cit-rate')?.addEventListener('change', e => {
     const v = parseFloat(e.target.value);
