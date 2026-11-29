@@ -24576,6 +24576,7 @@ window.downloadRevenueDetailPDF = function(coachId, monthKey) {
           <div class="sub">${fmtMonth(monthKey)}</div>
         </div>
       </div>
+      <div class="net ${pay.net < 0 ? 'neg' : ''}" style="margin-top:0;margin-bottom:14px"><div class="label">NET PAY · ${fmtMonth(monthKey)}</div><div class="amount">${fmt(pay.net)} QAR</div></div>
 
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px">
         <div>
@@ -34456,9 +34457,9 @@ PAGES.coachsalary = (main) => {
     <div class="text-mute" style="font-size:12px;margin:-4px 0 12px">👁 ${t('Read-only — your earned pay. Payment is recorded by the admin.', 'للعرض فقط — ما استحققته. يسجّل المشرف الدفع.')}</div>
 
     <div class="kpi-grid" style="margin-bottom:16px">
-      <div class="kpi"><div class="kpi-icon">💵</div><div class="kpi-label">${t('Gross', 'الإجمالي')} · ${fmtMonth(sel)}</div><div class="kpi-value num">${fmt(pay.gross || 0)}</div><div class="kpi-delta flat">${t('Fixed', 'ثابت')} ${fmt(pay.fixed || 0)} + ${t('commission', 'عمولة')} ${fmt(pay.commissionAmount || 0)}</div></div>
+      <div class="kpi"><div class="kpi-icon">🧾</div><div class="kpi-label">${t('Net this month', 'الصافي هذا الشهر')} · ${fmtMonth(sel)}</div><div class="kpi-value num" style="color:${(pay.net || 0) < 0 ? 'var(--red)' : 'var(--green)'}">${fmt(pay.net || 0)}</div><div class="kpi-delta flat">${badge}</div></div>
       <div class="kpi"><div class="kpi-icon">⏳</div><div class="kpi-label">${t('Pending commission', 'عمولة معلّقة')}</div><div class="kpi-value num" style="color:var(--accent-2)">${fmt(pay.commissionPending || 0)}</div><div class="kpi-delta flat">${t('paid as attended', 'تُدفع عند الحضور')}</div></div>
-      <div class="kpi"><div class="kpi-icon">🧾</div><div class="kpi-label">${t('Net this month', 'الصافي هذا الشهر')}</div><div class="kpi-value num" style="color:${(pay.net || 0) < 0 ? 'var(--red)' : 'var(--green)'}">${fmt(pay.net || 0)}</div><div class="kpi-delta flat">${badge}</div></div>
+      <div class="kpi"><div class="kpi-icon">➖</div><div class="kpi-label">${t('Advances', 'السلف')}</div><div class="kpi-value num">${(pay.advance || 0) > 0 ? '−' + fmt(pay.advance) : '—'}</div><div class="kpi-delta flat">${t('already taken this month', 'مأخوذة هذا الشهر')}</div></div>
     </div>
 
     <div class="card" style="margin-bottom:16px">
@@ -34506,14 +34507,13 @@ PAGES.coachsalary = (main) => {
     <div class="card">
       <div class="card-header"><div><div class="card-title">📅 ${t('Monthly history', 'السجل الشهري')}</div></div></div>
       ${hist.length ? `<div style="overflow:auto"><table class="data-table" style="width:100%"><thead><tr>
-          <th>${t('Month', 'الشهر')}</th><th class="text-right">${t('Gross', 'الإجمالي')}</th><th class="text-right">${t('Commission', 'العمولة')}</th><th class="text-right">${t('Pending', 'معلّق')}</th><th class="text-right">${t('Net', 'الصافي')}</th><th>${t('Status', 'الحالة')}</th>
+          <th>${t('Month', 'الشهر')}</th><th class="text-right">${t('Commission', 'العمولة')}</th><th class="text-right">${t('Pending', 'معلّق')}</th><th class="text-right">${t('Net', 'الصافي')}</th><th>${t('Status', 'الحالة')}</th>
         </tr></thead><tbody>
         ${hist.map(({ mo, p }) => `<tr style="${mo === sel ? 'background:rgba(91,141,239,.06)' : ''}">
           <td><button class="btn ghost sm" onclick="window._csMonth='${mo}';render()">${fmtMonth(mo)}</button></td>
-          <td class="text-right num">${fmt(p.gross || 0)}</td>
           <td class="text-right num">${fmt(p.commissionAmount || 0)}</td>
           <td class="text-right num" style="color:var(--accent-2)">${p.commissionPending ? fmt(p.commissionPending) : '—'}</td>
-          <td class="text-right num" style="color:${(p.net || 0) < 0 ? 'var(--red)' : 'var(--text)'}">${fmt(p.net || 0)}</td>
+          <td class="text-right num" style="font-weight:800;color:${(p.net || 0) < 0 ? 'var(--red)' : 'var(--green)'}">${fmt(p.net || 0)}</td>
           <td>${p.paidStatus === 'paid' ? `<span class="badge active">${t('Paid', 'مدفوع')}</span>` : p.paidStatus === 'partial' ? `<span class="badge" style="background:rgba(245,158,11,.16);color:#b45309">🟠</span>` : `<span class="badge">${t('Pending', 'معلّق')}</span>`}</td>
         </tr>`).join('')}
         </tbody></table></div>` : `<div class="text-mute" style="font-size:13px">${t('No pay history yet.', 'لا سجل رواتب بعد.')}</div>`}
