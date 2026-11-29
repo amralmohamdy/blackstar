@@ -32047,13 +32047,15 @@ window.editSubscription = function(memberId, sid) {
   const curCoach = (sub.coachId != null) ? sub.coachId : (line && line.coachId != null ? line.coachId : null);
   const coachOpts = `<option value="">${t('— no coach', '— بدون مدرب')}</option>` + (state.coaches || []).filter(c => _coachActiveES(c) || String(c.id) === String(curCoach)).map(c => `<option value="${c.id}" ${String(c.id) === String(curCoach) ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
   showModal({
-    title: `✎ ${t('Edit sport (price · classes · coach)', 'تعديل الرياضة (السعر · الحصص · المدرب)')} · ${escapeHtml(sub.activity || '')}`,
+    title: `✎ ${t('Edit sport (price · classes · coach · start date)', 'تعديل الرياضة (السعر · الحصص · المدرب · تاريخ البداية)')} · ${escapeHtml(sub.activity || '')}`,
     body: `
       <div style="display:grid;gap:12px;font-size:13px">
         <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px">📅 ${t('Editing ONLY this period', 'تعديل هذه الفترة فقط')}: <b>${sub.start ? fmtDate(sub.start) : '—'} → ${sub.end ? fmtDate(sub.end) : '—'}</b>${escapeHtml(sub.coach ? ' · ' + sub.coach : '')}</div>
         <div class="text-mute" style="font-size:11px;line-height:1.5">${t('This updates ONLY the selected period above — its invoice line and commission. Other periods of the same sport are left untouched.', 'يحدّث هذه الفترة المحددة فقط — بند فاتورتها وعمولتها. الفترات الأخرى لنفس الرياضة تبقى كما هي.')}</div>
         <label style="display:grid;gap:4px">${t('Total classes', 'إجمالي الحصص')}
           <input id="es-classes" type="number" min="0" value="${sub.totalClasses != null ? sub.totalClasses : 0}" style="padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text)"></label>
+        ${sub.start ? `<label style="display:grid;gap:4px">${t('Start date', 'تاريخ البداية')} <span class="text-mute" style="font-size:10px">${t('moving it moves the end date by the same days (the package keeps its length)', 'تغييره ينقل تاريخ الانتهاء بنفس عدد الأيام (تبقى مدة الباقة كما هي)')}</span>
+          <input id="es-start" type="date" value="${escapeHtml(String(sub.start).slice(0, 10))}" style="padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text)"></label>` : ''}
         ${(sub.start && !isCampSport(sub.activity || '')) ? `<label style="display:grid;gap:4px">${t('Validity', 'مدة الصلاحية')} <span class="text-mute" style="font-size:10px">${t('how long the package runs from its start — the end date follows', 'مدة الباقة من بدايتها — يتغيّر تاريخ الانتهاء تبعاً لها')}</span>
           <select id="es-validity" style="padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text)">${validityOptionsHtml(_curValidity)}</select>
           <span id="es-validity-hint" class="text-mute" style="font-size:11px">${t('Starts', 'تبدأ')} ${fmtDate(sub.start)} · ${t('ends', 'تنتهي')} ${sub.end ? fmtDate(sub.end) : '—'}</span></label>` : ''}
@@ -32125,6 +32127,21 @@ window.editSubscription = function(memberId, sid) {
             audit('subscription.coach_corrected', 'member:' + m.id, sub.activity + ': coach corrected ' + _hoOld + ' → ' + coachName(newCoachId) + ' (all ' + _hoAtt + ' attended classes moved)', { memberId: m.id, sport: sub.activity });
           }
         }
+        // v6.1144 — the START date can be edited: the end moves by the same days, the renewal record / enrollment / revenue month follow. Checked BEFORE anything is saved.
+        let _startPlan = null;
+        { const _sEl = $('#es-start'), _ns = _sEl ? String(_sEl.value || '').slice(0, 10) : '', _os = sub.start ? String(sub.start).slice(0, 10) : '';
+          if (_sEl && _os && _ns && _ns !== _os) {   // an empty box = not edited
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(_ns)) { toast(t('Enter a valid start date', 'اكتب تاريخ بداية صحيحًا'), 'error'); return; }
+            const _oe = sub.end ? String(sub.end).slice(0, 10) : '', _span = _oe ? daysBetween(_os, _oe) : null;
+            const _ne = (_oe && _span != null) ? addDays(_ns, _span) : (_oe || null);
+            const _cnt = () => (m.subscriptions || []).map(s => (typeof attendedYForSub === 'function') ? attendedYForSub(m, s) : 0);
+            const _b4 = _cnt().join(','), _s0 = sub.start, _e0 = sub.end;
+            sub.start = _ns; sub.end = _ne;
+            const _af = _cnt().join(',');
+            sub.start = _s0; sub.end = _e0;
+            if (_af !== _b4 && !confirm(t('⚠ Moving the start to ' + fmtDate(_ns) + (_ne ? ' (ends ' + fmtDate(_ne) + ')' : '') + ' changes how many attended classes this member has in his packages (' + _b4 + ' → ' + _af + ').\n\nThe attendance marks themselves are not touched. Continue?', '⚠ نقل البداية إلى ' + fmtDate(_ns) + (_ne ? ' (تنتهي ' + fmtDate(_ne) + ')' : '') + ' يغيّر عدد الحصص المحضورة في باقات العضو (' + _b4 + ' ← ' + _af + ').\n\nعلامات الحضور نفسها لا تتغير. هل تتابع؟'))) return;
+            _startPlan = { os: _os, ns: _ns, oe: _oe, ne: _ne };
+          } }
         // v6.645: lowering the class count WITHOUT lowering the price makes every class worth more, and the
         // coach's commission on the classes ALREADY attended jumps with it (12→2 classes at 600 turned 15 into
         // 90 for one class). Say so before saving, with the before/after value per class.
@@ -32174,6 +32191,20 @@ window.editSubscription = function(memberId, sid) {
         const _clsWas = parseInt(sub.totalClasses) || 0;   // v6.890
         sub.totalClasses = cls;
         sub.status = st;
+        // v6.1144 — apply the new START date (plan checked above)
+        if (_startPlan) {
+          const _rnS = sub._rid ? (m.renewals || []).find(r => r && r._rid === sub._rid) : null;
+          const _enS = (m.enrollments || []).find(e => e.sport === sub.activity && String(e.coachId) === String(sub.coachId));
+          const _hadMaxS = !!_startPlan.oe && !!m.expiryDate && String(m.expiryDate).slice(0, 10) === _startPlan.oe;
+          sub.start = _startPlan.ns; sub.end = _startPlan.ne;
+          if (sub.month && typeof ymToShort === 'function') sub.month = ymToShort(_startPlan.ns.slice(0, 7)) || sub.month;
+          if (_rnS) { _rnS.start = _startPlan.ns; _rnS.end = _startPlan.ne; }
+          if (_enS && String(_enS.start || '').slice(0, 10) === _startPlan.os) _enS.start = _startPlan.ns;
+          if (m.startDate && String(m.startDate).slice(0, 10) === _startPlan.os) m.startDate = _startPlan.ns;
+          if (_hadMaxS) m.expiryDate = (m.subscriptions || []).filter(s => s && s.end && !s.switchedAwayTo && String(s.status || '').toLowerCase() !== 'withdrawn').map(s => String(s.end).slice(0, 10)).sort().pop() || _startPlan.ne;
+          if (typeof alignRevenueToStart === 'function') alignRevenueToStart(m, sub);
+          if (typeof audit === 'function') audit('subscription.restart', 'member:' + m.id, 'Start date edited: ' + (m.name || '') + ' · ' + (sub.activity || '') + ' · ' + _startPlan.os + ' → ' + _startPlan.ns + (_startPlan.ne ? ' (ends ' + _startPlan.ne + ')' : ''), { memberId: m.id, sport: sub.activity, oldStart: _startPlan.os, newStart: _startPlan.ns, oldEnd: _startPlan.oe, newEnd: _startPlan.ne });
+        }
         // v6.855 — a changed Validity moves THIS package's end date (start + validity), its renewal record, the current enrollment's validity and, when this package ends last, the member's expiry
         { const _vEl = $('#es-validity'), _nv = _vEl ? parseInt(_vEl.value) : NaN;
           if (sub.start && _vEl && _nv > 0 && _nv !== _curValidity) {
