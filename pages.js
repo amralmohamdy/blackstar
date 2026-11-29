@@ -4734,7 +4734,7 @@ function showMemberForm(m) {
           qid: $('#f-qid').value.trim() || null,
           birthdate: birthdate || null,
           gender: gender || null,
-          nationality: $('#f-nationality').value.trim() || null,
+          nationality: (typeof normalizeNationality === 'function' ? normalizeNationality($('#f-nationality').value) : $('#f-nationality').value.trim()) || null,   // v6.1146 — one nationality per nationality
           level: $('#f-level').value || null,
           sport: primary.sport || null,
           coachId: primary.coachId != null ? primary.coachId : null,
