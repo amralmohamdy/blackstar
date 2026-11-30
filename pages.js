@@ -97,6 +97,16 @@ function _salariesNetTotalFor(cm) {
   };
   return (typeof withCalcScope === 'function') ? withCalcScope(calc) : calc();
 }
+// v6.1153 — everything that ALREADY LEFT for salaries in a month: every salary-category expense of the month (salary payments, advances typed as expenses, external coaches, anything paid above the net) + the advance records. The Dashboard profit counts this + what is still to pay.
+function _salaryCashOutFor(cm) {
+  let s = 0;
+  for (const e of (state.expenses || [])) {
+    if (!e || e.deleted || expenseMonth(e) !== cm || isCashMovementExpense(e.category)) continue;
+    if (isSalaryCategory(e.category)) s += Number(e.amount) || 0;
+  }
+  for (const r of (state.salaries || [])) { if (r && !r.deleted && r.kind === 'advance' && String(r.month) === cm) s += Number(r.amount) || 0; }
+  return Math.round(s * 100) / 100;
+}
 // v6.814 — Dashboard view only: costs of the CURRENT month that are owed but not paid yet (monthly rent + the unpaid Citadel share). Never stored as expenses.
 function dashUnpaidRent() {
   const raw = state.settings && state.settings.dashUnpaidRent;
@@ -196,7 +206,7 @@ function _unpaidAccrualOne(cm) {
   try {
     const raw = Number(state.settings && state.settings.citadelRate);
     const rate = (isNaN(raw) || raw < 0) ? 30 : raw;
-    citadel = Math.max(0, Math.round((citadelMonthShare(cm).share - citadelPaidToCompany([cm])) * 100) / 100);   // v6.1075 — capped per month
+    citadel = 0;   // v6.1155 — no Citadel amount is owed on the Dashboard / Expenses any more
   } catch (_) {}
   // v6.877 — advertising: 25% of the month's income above 52,000 (see advertisingAmount), minus what the Pay button already recorded
   const advertising = 0;   // v6.1133 — advertising is no longer an owed amount on the Dashboard / Expenses (its own Advertising page is unchanged)
@@ -221,7 +231,7 @@ function computeStats(arg) {
   const _so = months.filter(m => m <= _cmNow && m > _closedThru).reduce((a, m) => {
     const o = _salariesOwedFor(m);
     // v6.1143 — in an OPEN month the profit carries the TOTAL net salaries (paid + still to pay), so paying a coach never changes it (owner rule)
-    const nt = _salariesNetTotalFor(m);
+    const nt = _salaryCashOutFor(m) + o.amount;   // v6.1153 — paid out (incl. advances / extras / external) + still to pay
     _profitAdj += (typeof salariesEarnedInMonth === 'function' ? salariesEarnedInMonth(m) : 0) - nt;
     return { amount: a.amount + o.amount, n: a.n + o.n, net: a.net + nt };
   }, { amount: 0, n: 0, net: 0 });   // v6.1126 — NET salaries still to pay in the period's open months (same figure as the Salaries screen's Pay buttons)
@@ -244,7 +254,7 @@ function computeStats(arg) {
     currSalaries: cur.salaries, prevSalaries: prev.salaries,
     currSales: cur.sales, prevSales: prev.sales,
     currProfit: cur.profit + _profitAdj, currProfitAccrual: cur.profit, prevProfit: prev.profit,   // v6.1129 — the profit counts only what is still to pay in the open months
-    salOwed: _so.amount, salOwedN: _so.n, salNetTotal: Math.round(_so.net * 100) / 100,
+    salOwed: _so.amount, salOwedN: _so.n, salNetTotal: Math.round(_so.net * 100) / 100, salPaidOut: Math.round(months.filter(m => m <= _cmNow && m > _closedThru).reduce((a, m) => a + _salaryCashOutFor(m), 0) * 100) / 100,
     unpaidRent: _unpaid.rent, unpaidCitadel: _unpaid.citadel, unpaidAdvertising: _unpaid.advertising || 0, unpaidTotal: _unpaid.total,
     activeMembers: _mc.active, expiredMembers: _mc.expired, completedMembers: _mc.completed, frozenMembers: _mc.frozen, withdrawnMembers: _mc.withdrawn,
     totalMembers: activeMembersList.length,
@@ -969,7 +979,7 @@ PAGES.dashboard = (main) => {
         <div class="kpi-label" title="${t('Operating expenses PLUS the salaries still to pay (NET, after advances and what was already paid) PLUS the unpaid rent / Citadel. This differs from the Expenses screen, which shows cash actually PAID OUT.', 'مصروفات التشغيل + المرتبات المتبقية للدفع (الصافي بعد السلف وما دُفع) + الإيجار وسيتادل غير المدفوعين. يختلف عن شاشة المصروفات التي تعرض النقد المدفوع فعلياً.')}">${t('Total Expenses','إجمالي المصروفات')} (${s.periodShort})</div>
         <div class="kpi-value num">${fmt(s.currExpenses + (s.currSalaries - (s.currProfit - s.currProfitAccrual)) + s.unpaidTotal)} <span style="font-size:13px;color:var(--text-dim);font-weight:500">QAR · ${t('owed', 'مستحق')}</span></div>
         <div class="kpi-delta flat" title="${t('Cash paid out = what the Expenses screen shows (all recorded expenses this month, incl. salary payments entered).', 'النقد المدفوع = ما تعرضه شاشة المصروفات (كل المصروفات المسجّلة هذا الشهر شاملة رواتب مدفوعة).')}">💵 ${fmt(s.currCashExpenses)} ${t('cash paid', 'مدفوع نقداً')}</div>
-        ${(s.salOwedN > 0 || Math.abs(s.salNetTotal || 0) > 0.5) ? `<div class="kpi-delta flat" style="margin-top:4px;font-weight:700;cursor:pointer" onclick="event.stopPropagation();navigate('salaries')" title="${t('NET salaries still to pay, person by person, exactly as the Salaries screen shows them (after advances, late adjustments and what was already paid).  A person with a negative balance (advance more than pay) is not counted here. The Net Profit below counts the TOTAL net salaries (paid + still to pay), so paying a coach does not change it. Click to open the Salaries screen.', 'صافي المرتبات المتبقية للدفع، شخصًا بشخص، كما تعرضها شاشة المرتبات (بعد السلف والتعديلات المتأخرة وما دُفع). من رصيده سالب (سلفة أكبر من راتبه) غير محسوب هنا. صافي الربح بالأسفل يحسب إجمالي صافي المرتبات (المدفوع + المتبقي)، فدفع مرتب مدرب لا يغيّره. اضغط لفتح شاشة المرتبات.')}">👥 ${fmt(s.salNetTotal)} ${t('net salaries', 'صافي المرتبات')} · ${fmt(s.salOwed)} ${t('still to pay', 'متبقي')} · ${s.salOwedN} ${t('people', 'أشخاص')}</div>` : ''}
+        ${(s.salOwedN > 0 || Math.abs(s.salPaidOut || 0) > 0.5) ? `<div class="kpi-delta flat" style="margin-top:4px;font-weight:700;cursor:pointer" onclick="event.stopPropagation();navigate('salaries')" title="${t('NET salaries still to pay, person by person, exactly as the Salaries screen shows them (after advances, late adjustments and what was already paid).  A person with a negative balance (advance more than pay) is not counted here. The Net Profit below counts every riyal already paid out for salaries (payments, advances, extras, external coaches) PLUS what is still to pay, so paying a coach does not change it. Click to open the Salaries screen.', 'صافي المرتبات المتبقية للدفع، شخصًا بشخص، كما تعرضها شاشة المرتبات (بعد السلف والتعديلات المتأخرة وما دُفع). من رصيده سالب (سلفة أكبر من راتبه) غير محسوب هنا. صافي الربح بالأسفل يحسب كل ما خرج فعلًا للمرتبات (دفعات وسلف وزيادات ومدربون خارجيون) + المتبقي، فدفع مرتب مدرب لا يغيّره. اضغط لفتح شاشة المرتبات.')}">👥 ${fmt(s.salPaidOut)} ${t('salaries paid out', 'مرتبات مدفوعة')} + ${fmt(s.salOwed)} ${t('still to pay', 'متبقي')} · ${s.salOwedN} ${t('people', 'أشخاص')}</div>` : ''}
         ${s.unpaidTotal > 0 ? `<div class="kpi-delta flat" style="margin-top:4px" title="${t('Owed but not paid yet, added to this card and to Net Profit on the Dashboard only (nothing is recorded as an expense): the monthly rent, the Citadel share and the marketing share (25% of the income above 52,000) still unpaid.', 'مستحق ولم يُدفع بعد، يُضاف لهذا الكارت وصافي الربح في لوحة المعلومات فقط (لا يُسجَّل كمصروف): إيجار الشهر + حصة سيتادل + حصة التسويق (25% من الدخل فوق 52,000) غير المدفوعة.')}">⏳ ${fmt(s.unpaidRent)} ${t('rent', 'إيجار')} + ${fmt(s.unpaidCitadel)} Citadel${s.unpaidAdvertising > 0.004 ? ` + ${fmt(s.unpaidAdvertising)} ${t('Marketing 25%', 'تسويق 25%')}` : ''} ${t('not paid yet', 'لم تُدفع بعد')}${currentRole() === 'admin' ? ` <a href="#" onclick="event.stopPropagation();window.dashEditUnpaidRent();return false" title="${t('Change the monthly rent amount', 'تغيير مبلغ الإيجار الشهري')}">✎</a>` : ''}</div>` : ''}
       </div>
       <div class="kpi ${(s.currProfit - s.unpaidTotal) >= 0 ? 'green' : 'red'}" style="cursor:pointer" onclick="navigate('reports')" title="${t('Click to open the Reports', 'اضغط لفتح التقارير')}${s.unpaidTotal > 0 ? ' · ' + t('after the unpaid rent + Citadel shown on the expenses card', 'بعد الإيجار وسيتادل غير المدفوعين الظاهرين في كارت المصروفات') : ''}">
@@ -3460,7 +3470,7 @@ function buildMemberDuplicateStub(src, newId) {
     'id', 'subscriptions', 'attendance', 'attendanceGrid', 'expiryDate', 'startDate',
     'validity', 'renewals', 'sportSwitches', 'payments', 'paymentHistory',
     'currentFreezeUntil', 'freeze', 'freezes', 'freezeHistory', 'deleted', 'deletedAt',
-    'deletedReason', 'blacklisted', 'blacklistReason', 'blacklistedAt', 'lastRemindedAt', 'reminderDates', 'createdAt', 'updatedAt', 'recentAt',
+    'deletedReason', 'photo', 'blacklisted', 'blacklistReason', 'blacklistedAt', 'lastRemindedAt', 'reminderDates', 'createdAt', 'updatedAt', 'recentAt',
     // QID is a personal national ID — must NOT carry to a sibling (would block on
     // the QID-duplicate guard, and it isn't theirs).
     'qid',
@@ -4283,6 +4293,7 @@ function readPayChoice(p, total) {
 }
 function showMemberForm(m) {
   window._classesConfirmed = false;   // reset fat-finger confirmation per form open
+  window._pendingPhoto = undefined; window._idScanFile = null;   // v6.1153 — the ID photo step starts empty each time the form opens
   const isNew = !state.members.find(x => x.id === m.id);
   // Make memberId available to handlers (e.g. withdraw button) defined in
   // enrollRowHtml — they need to know which member is being edited.
@@ -4413,6 +4424,8 @@ function showMemberForm(m) {
       <div style="margin-bottom:14px;padding:10px 12px;background:rgba(245,158,11,.08);border:1px dashed var(--accent-2);border-radius:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <button type="button" class="btn ghost sm" id="id-scan-btn" style="color:var(--accent-2);border:1px solid var(--accent-2);white-space:nowrap">📷 Scan Qatar ID</button>
         <input type="file" id="id-scan-file" accept="image/*" capture="environment" style="display:none" />
+        <button type="button" class="btn ghost sm" id="id-photo-btn" style="display:none;color:var(--green);border:1px solid var(--green);white-space:nowrap">📸 ${t('Photo from the ID', 'صورة من الهوية')}</button>
+        <span id="id-photo-prev" style="display:inline-flex;align-items:center;gap:6px"></span>
         <span id="id-scan-status" class="text-mute" style="font-size:11px;flex:1;min-width:180px">Upload a photo of the residency permit to auto-fill name, QID, birthdate &amp; nationality. Always double-check what's read.</span>
       </div>
       <div class="form-row">
@@ -4744,6 +4757,7 @@ function showMemberForm(m) {
           expiryDate: ($('#f-expiry') && $('#f-expiry').value) ? $('#f-expiry').value : md.expiryDate,
           validity,                           // <-- primary sport's validity (back-compat)
           status: ($('#f-status').value === 'Withdrawn' && enrollments.length) ? 'Active' : $('#f-status').value,
+          ...(window._pendingPhoto !== undefined ? { photo: window._pendingPhoto ? { d: window._pendingPhoto, at: TODAY } : null } : {}),   // v6.1153 — only when the user framed / removed a photo in THIS form
           ...($('#f-blacklist') ? { blacklisted: $('#f-blacklist').checked ? true : null, blacklistReason: $('#f-blacklist').checked ? ($('#f-blacklist-reason').value.trim() || null) : null, blacklistedAt: $('#f-blacklist').checked ? (m.blacklistedAt || TODAY) : null } : {}),   // v6.1135 — admin only
           subscriptions: m.subscriptions || [],
           renewals: m.renewals || [],
@@ -5259,6 +5273,7 @@ function showMemberForm(m) {
   // Scan-ID: lazy OCR (Tesseract.js, loaded from CDN on first use).
   const scanBtn = document.getElementById('id-scan-btn');
   const scanFile = document.getElementById('id-scan-file');
+  { const _phBtn = document.getElementById('id-photo-btn'); if (_phBtn) _phBtn.addEventListener('click', () => openIdPhotoCrop()); if (typeof _idPhotoPreview === 'function') _idPhotoPreview(); }   // v6.1153
   if (scanBtn && scanFile) {
     scanBtn.addEventListener('click', () => scanFile.click());
     scanFile.addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) scanIdCard(f); e.target.value = ''; });
@@ -9361,279 +9376,7 @@ function citadelCappedShare(months) {
   for (const m of (months || [])) sum += citadelMonthShare(m).share;
   return Math.round(sum * 100) / 100;
 }
-// v6.1091 — the Citadel Report exports are the full report (like the original Citadel one): summaries, settlement and EVERY counted invoice (the subscriptions), with the share stopping at the invoice that passes the cap
-function citadelReportData(RATE, CAP) {
-  const sel = (window._citMonths && window._citMonths.length) ? window._citMonths.slice() : (() => { const ms = new Set([(TODAY || '').slice(0, 7)]); for (const i of (state.invoices || [])) { if (!i.deleted) ms.add(i.month || String(i.date || '').slice(0, 7)); } return [...ms].filter(Boolean); })();
-  const base = citadelCompute(window._citMonths || []);
-  const hit = new Map(), after = new Set(), by = {};
-  base.details.forEach(d => { (by[d.month] = by[d.month] || []).push(d); });
-  Object.keys(by).forEach(m => { let run = 0, stop = false; by[m].slice().sort((p, q) => String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref))).forEach((d, i) => { if (stop) { after.add(d); return; } run += (Number(d.amount) || 0) * RATE / 100; if (run >= CAP - 0.004) { stop = true; hit.set(d, i + 1); } }); });
-  const counted = base.details.filter(d => !after.has(d)).sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref)));   // oldest first: the invoice that passes the cap is the last of its month
-  const share = citadelCappedShare(sel);
-  const _all = base.details.slice().sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref)));
-  return Object.assign({}, base, { counted: _all, hit: new Map(), after: new Set(), share, rawShare: base.grand * RATE / 100, paidToCompany: citadelPaidToCompany(window._citMonths || []) });   // v6.1140 — the share is the agreed monthly amount; no invoice list
-}
-function citadelReportXlsx(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
-  if (!window.XlsxMini || typeof window.XlsxMini.downloadFile !== 'function') { toast(t('Excel export unavailable', 'تصدير Excel غير متاح'), 'error'); return; }
-  const D = citadelReportData(RATE, CAP), { GROUPS, agg, grand, paid, counted, hit, share, rawShare, paidToCompany } = D;
-  const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
-  const summary = [['Activity', 'Membership', 'Rent', 'Total', `Company (${RATE}%)`]];
-  GROUPS.forEach(g => summary.push([g.label, r2(agg[g.key].membership), r2(agg[g.key].rent), r2(agg[g.key].membership + agg[g.key].rent), r2((agg[g.key].membership + agg[g.key].rent) * RATE / 100)]));
-  summary.push(['TOTAL', r2(GROUPS.reduce((s, g) => s + agg[g.key].membership, 0)), r2(GROUPS.reduce((s, g) => s + agg[g.key].rent, 0)), r2(grand), r2(rawShare)]);
-  summary.push([]);
-  summary.push(['By category', 'Amount', '', '', `Company (${RATE}%)`]);
-  citadelCategories({ GROUPS, agg }).forEach(c => summary.push([c.label, r2(c.amount), '', '', r2(c.amount * RATE / 100)]));
-  summary.push([]);
-  summary.push(['Company share — the agreed amount per month', '', '', '', r2(share)]);
-  summary.push(['Collected from members', '', '', '', r2(paid || 0)]);
-  summary.push(['Paid to company', '', '', '', r2(paidToCompany)]);
-  summary.push(['Balance due to company', '', '', '', r2(share - paidToCompany)]);
-  const inv = [['#', 'Month', 'Date', 'Invoice', 'Customer', 'Activity', 'Type', 'Sport', 'Amount (QAR)', 'Note']];
-  counted.forEach((d, i) => inv.push([i + 1, d.month, d.date || '', d.ref, d.customer, d.group.label, d.type === 'rent' ? 'Rent' : 'Membership', d.sport || '', r2(d.amount), hit.has(d) ? 'cap reached #' + hit.get(d) : '']));
-  const tag = (window._citMonths && window._citMonths.length) ? window._citMonths.slice().sort().join('_') : 'all-months';
-  try {
-    const agr = [['Month', 'Income (QAR)', `Income × ${RATE}%`, 'Agreed amount']]; capRows.forEach(x => agr.push([x.m, r2(x.g), r2(x.r), r2(x.c)]));
-    window.XlsxMini.downloadFile(`citadel-report-${tag}.xlsx`, { sheets: [{ name: 'Summary', rows: summary }, { name: 'Agreed per month', rows: agr }, { name: 'Invoices', rows: inv }] });
-    toast(t(`Exported ${counted.length} lines to Excel`, `تم تصدير ${counted.length} بند إلى Excel`), 'success');
-  } catch (err) { toast(t('Excel export failed', 'فشل تصدير Excel') + ': ' + ((err && err.message) || err), 'error'); }
-}
-function citadelReportPdf(capRows, shareArg, paidArg, RATE, CAP, scopeLabel) {
-  const D = citadelReportData(RATE, CAP), { GROUPS, agg, grand, paid, counted, hit, after, share, rawShare, paidToCompany } = D;
-  const balanceDue = Math.round((share - paidToCompany) * 100) / 100;
-  const w = window.open('', '_blank');
-  if (!w) { toast(t('Popup blocked — please allow popups', 'المنبثقة محظورة — يرجى السماح بها'), 'error'); return; }
-  const sumRows = GROUPS.map(g => `<tr><td>${escapeHtml(g.label)}</td><td class="n">${fmt(agg[g.key].membership)}</td><td class="n">${fmt(agg[g.key].rent)}</td><td class="n b">${fmt(agg[g.key].membership + agg[g.key].rent)}</td><td class="n" style="color:#dc2626">${fmt((agg[g.key].membership + agg[g.key].rent) * RATE / 100)}</td></tr>`).join('');
-  const _cats = citadelCategories({ GROUPS, agg });
-  const _catTotal = _cats.reduce((s, c) => s + c.amount, 0);
-  const catRowsPdf = _cats.map(c => `<tr><td>${escapeHtml(c.label)}</td><td class="n b">${fmt(c.amount)}</td><td class="n" style="color:#dc2626">${fmt(c.amount * RATE / 100)}</td></tr>`).join('');
-  const detRows = counted.map((d, i) => `<tr${hit.has(d) ? ' style="background:#fef2f2"' : ''}><td class="mut">${i + 1}</td><td class="mut">${escapeHtml(d.month)}</td><td>${escapeHtml(d.date || '')}</td><td>${escapeHtml(d.ref)}${hit.has(d) ? ' <b style="color:#dc2626">🔒 cap reached #' + hit.get(d) + '</b>' : ''}</td><td>${escapeHtml(d.customer)}</td><td>${escapeHtml(d.group.label)}</td><td>${d.type === 'rent' ? 'Rent' : 'Membership'}${d.sport ? ' · ' + escapeHtml(d.sport) : ''}</td><td class="n">${fmt(d.amount)}</td></tr>`).join('');
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Citadel-Report-${escapeHtml(scopeLabel || '')}</title>
-    <style>body{font-family:'Helvetica Neue',Arial,sans-serif;color:#1a1a1a;padding:36px;max-width:900px;margin:0 auto}
-      .hd{display:flex;justify-content:space-between;border-bottom:3px solid #f26060;padding-bottom:12px;margin-bottom:18px}
-      .logo{font-size:20px;font-weight:800;color:#f26060} h2{font-size:14px;margin:20px 0 8px}
-      table{width:100%;border-collapse:collapse;font-size:12px;margin:4px 0} th{background:#f5f5f7;padding:7px;text-align:left;font-size:11px;text-transform:uppercase;color:#555} th.n{text-align:right}
-      td{padding:6px 7px;border-bottom:1px solid #eee} td.n{text-align:right;font-family:'Courier New',monospace} td.b{font-weight:700} td.mut{color:#999}
-      tfoot td{font-weight:800;border-top:2px solid #ddd} .share{background:#fef2f2;border:2px solid #ef4444;padding:12px;margin-top:14px;display:flex;justify-content:space-between;font-size:16px;font-weight:800;color:#dc2626}
-      .settle{width:auto;min-width:340px;margin:14px 0} .settle td{padding:7px 10px} .settle td.lab{color:#444} .settle tr.tot td{font-weight:800;border-top:2px solid #ddd}
-      @media print{body{padding:16px}}</style></head><body>
-    <div class="hd"><div><div class="logo">★ Black Stars</div><div style="color:#666;font-size:11px">Sports Club · Waab, Doha</div></div>
-      <div style="text-align:right"><div style="font-weight:700">🏛 CITADEL REPORT — COMPANY SHARE</div><div style="color:#666;font-size:11px">${escapeHtml(scopeLabel || '')} · ${RATE}% · ${t('agreed monthly amount', 'المبلغ الشهري المتفق عليه')} · ${t('Generated', 'صدر')} ${fmtDate(TODAY)}</div></div></div>
-    <h2>Summary by category</h2>
-    <table><thead><tr><th>Category</th><th class="n">Amount</th><th class="n">Company (${RATE}%)</th></tr></thead>
-      <tbody>${catRowsPdf}</tbody>
-      <tfoot><tr><td>TOTAL</td><td class="n">${fmt(_catTotal)}</td><td class="n" style="color:#dc2626">${fmt(_catTotal * RATE / 100)}</td></tr></tfoot></table>
-    <h2>Summary by activity</h2>
-    <table><thead><tr><th>Activity</th><th class="n">Membership</th><th class="n">Rent</th><th class="n">Total</th><th class="n">Company (${RATE}%)</th></tr></thead>
-      <tbody>${sumRows}</tbody>
-      <tfoot><tr><td>TOTAL</td><td class="n">${fmt(GROUPS.reduce((s, g) => s + agg[g.key].membership, 0))}</td><td class="n">${fmt(GROUPS.reduce((s, g) => s + agg[g.key].rent, 0))}</td><td class="n">${fmt(grand)}</td><td class="n" style="color:#dc2626">${fmt(rawShare)}</td></tr></tfoot></table>
-    <div class="share"><span>🏛 ${t('Company share to pay', 'حصة الشركة المستحقة')}</span><span>${fmt(share)} QAR</span></div>
-    <h2>${t('Company settlement', 'تسوية الشركة')}</h2>
-    <table class="settle"><tbody>
-      <tr><td class="lab">${t('Total revenue (billed)', 'إجمالي الإيراد (مفوتر)')}</td><td class="n">${fmt(grand)}</td></tr>
-      <tr><td class="lab">${t('Collected from members', 'المحصّل من الأعضاء')}</td><td class="n" style="color:#059669">${fmt(paid || 0)}</td></tr>
-      <tr><td class="lab">${t('Company share', 'حصة الشركة')} (${t('agreed amount', 'المبلغ المتفق عليه')})</td><td class="n" style="color:#dc2626">${fmt(share)}</td></tr>
-      <tr><td class="lab">${t('Paid to company', 'المدفوع للشركة')}</td><td class="n" style="color:#059669">${fmt(paidToCompany)}</td></tr>
-      <tr class="tot"><td class="lab">${t('Balance due to company', 'المتبقي للشركة')}</td><td class="n" style="color:${balanceDue > 0.5 ? '#dc2626' : '#059669'}">${fmt(balanceDue)}</td></tr>
-    </tbody></table>
-    <h2>${t('Agreed amount per month', 'المبلغ المتفق عليه لكل شهر')}</h2>
-    <table><thead><tr><th>${t('Month', 'الشهر')}</th><th class="n">${t('Income', 'الدخل')}</th><th class="n">${t('Income', 'الدخل')} × ${RATE}%</th><th class="n">${t('Agreed amount', 'المبلغ المتفق عليه')}</th></tr></thead><tbody>${capRows.map(x => `<tr><td>${escapeHtml(fmtMonth(x.m))}</td><td class="n">${fmt(x.g)}</td><td class="n">${fmt(x.r)}</td><td class="n b">${fmt(x.c)}</td></tr>`).join('')}</tbody></table>
-    <h2>${t('Invoices of the period', 'فواتير الفترة')} (${counted.length})</h2>
-    <table><thead><tr><th>#</th><th>Month</th><th>Date</th><th>Invoice</th><th>Customer</th><th>Activity</th><th>Type</th><th class="n">Amount</th></tr></thead><tbody>${detRows}</tbody></table>
-    </body></html>`);
-  w.document.close();
-  setTimeout(() => { try { w.print(); } catch (_) {} }, 350);
-  toast(t('Report opened — choose "Save as PDF"', 'فُتح التقرير — اختر "حفظ كـ PDF"'), 'success');
-}
-PAGES.citadelreport = (main) => {
-  if (currentRole() !== 'admin') { main.innerHTML = `<div class="card"><div class="empty">${t('Admins only.', 'المسؤولون فقط.')}</div></div>`; return; }
-
-
-  // Revenue-share rate (%). Default 30.
-  const rawRate = Number(state.settings && state.settings.citadelRate);
-  const RATE = (isNaN(rawRate) || rawRate < 0) ? 30 : rawRate;
-
-  // Month options + multi-select filter ([] = all months).
-  const monthSet = new Set([(TODAY || '').slice(0, 7)]);
-  for (const i of (state.invoices || [])) { if (!i.deleted) monthSet.add(i.month || String(i.date || '').slice(0, 7)); }
-  const months = [...monthSet].filter(Boolean).sort().reverse();
-  if (!Array.isArray(window._citMonths)) window._citMonths = [];
-
-  const { GROUPS, agg, details, grand, paid } = citadelCompute(window._citMonths);
-  const groupTotal = (k) => agg[k].membership + agg[k].rent;
-  const _selM = window._citMonths.length ? window._citMonths : months, CAP = citadelCap();
-  const rawShare = grand * RATE / 100, share = citadelCappedShare(_selM);
-  const capRows = _selM.slice().sort().map(m => { const g = citadelCompute([m]).grand, r = g * RATE / 100; return { m, g, r, c: citadelMonthShare(m).share }; }).filter(x => x.g > 0.004);
-  const collected = paid || 0;                                   // paid by members for Football/Swimming
-  const paidToCompany = citadelPaidToCompany(window._citMonths); // already paid to the facility company
-  const balanceDue = Math.round((share - paidToCompany) * 100) / 100;
-
-  const scopeLabel = window._citMonths.length
-    ? (window._citMonths.length === 1 ? fmtMonth(window._citMonths[0]) : `${window._citMonths.length} ${t('months', 'أشهر')}`)
-    : t('All months', 'كل الأشهر');
-
-  // v6.1057 — ONE income table: per activity, memberships (classes attended in the month, incl. Mixed classes played there) and rent; a sub-total per activity
-  const incomeRows = GROUPS.map(g => {
-    const m = agg[g.key].membership, r = agg[g.key].rent;
-    const line = (icon, label, what, amt) => `<tr><td>${icon} ${label}</td><td class="text-mute" style="font-size:12px">${what}</td><td class="text-right num">${fmt(amt)}</td><td class="text-right num" style="color:var(--red)">${fmt(amt * RATE / 100)}</td></tr>`;
-    return `<tr style="background:var(--surface-2)"><td colspan="2" class="font-bold">${g.icon} ${escapeHtml(g.label)}</td><td class="text-right num font-bold">${fmt(m + r)}</td><td class="text-right num font-bold" style="color:var(--red)">${fmt((m + r) * RATE / 100)}</td></tr>`
-      + line('🎟', t('Memberships', 'الاشتراكات'), t('classes attended in the month (+ Mixed classes played here)', 'حصص اتحضرت في الشهر (+ حصص المكس اللي اتلعبت هنا)'), m)
-      + (r > 0.004 || g.key === 'football' ? line('🏟', t('Rent', 'الإيجار'), g.key === 'football' ? t('court bookings', 'حجوزات الملعب') : t('pool bookings', 'حجوزات المسبح'), r) : '');
-  }).join('');
-
-  // v6.981.0 — the Contributing invoices list can be narrowed: Rent / Membership and Football / Swimming (the totals above stay as they are)
-  const CF = window._citCF = window._citCF || {};   // v6.1094 — the table filters sit on the column headers (no more dropdowns)
-  const _cfPass = d => (!CF.month || d.month === CF.month)
-    && (!CF.date || (String(d.date || '') + ' ' + (d.date ? fmtDate(d.date) : '')).toLowerCase().includes(String(CF.date).toLowerCase()))
-    && (!CF.ref || String(d.ref || '').toLowerCase().includes(String(CF.ref).toLowerCase()))
-    && (!CF.customer || String(d.customer || '').toLowerCase().includes(String(CF.customer).toLowerCase()))
-    && (!CF.act || d.group.key === CF.act) && (!CF.type || d.type === CF.type)
-    && (!CF.amount || (String(d.amount) + ' ' + fmt(d.amount)).includes(String(CF.amount)));
-  const _hit = new Map(), _after = new Set();   // v6.1145 — no invoice is left out: the list is ALL the real invoices of the period
-  const fDetails = details.filter(d => !_after.has(d)).sort((p, q) => String(p.month).localeCompare(String(q.month)) || String(p.date).localeCompare(String(q.date)) || String(p.ref).localeCompare(String(q.ref))).filter(_cfPass);
-  const fTotal = fDetails.reduce((s, d) => s + (Number(d.amount) || 0), 0);
-  const _pg = window._citPg = window._citPg || makePager(20), pageRows = paginate(fDetails, _pg), _off = _pg.size === 'all' ? 0 : (_pg.page - 1) * _pg.size;
-  const _cfInp = (k, ph) => `<input class="col-filter" data-cf="${k}" type="text" value="${escapeHtml(CF[k] || '')}" placeholder="🔍 ${ph}" />`;
-  const _cfSel = (k, opts) => `<select class="col-filter" data-cf="${k}"><option value="">${t('All', 'الكل')}</option>${opts.map(o => `<option value="${escapeHtml(o[0])}" ${CF[k] === o[0] ? 'selected' : ''}>${escapeHtml(o[1])}</option>`).join('')}</select>`;
-  const cfRow = `<tr class="col-filter-row"><th></th><th>${_cfSel('month', [...new Set(details.map(d => d.month))].sort().map(m => [m, fmtMonth(m)]))}</th><th>${_cfInp('date', t('date', 'تاريخ'))}</th><th>${_cfInp('ref', t('invoice', 'فاتورة'))}</th><th>${_cfInp('customer', t('customer', 'عميل'))}</th><th>${_cfSel('act', GROUPS.map(g => [g.key, g.label]))}</th><th>${_cfSel('type', [['rent', t('Rent', 'إيجار')], ['membership', t('Membership', 'اشتراك')]])}</th><th>${_cfInp('amount', t('amount', 'مبلغ'))}</th></tr>`;
-  const detailRows = fDetails.length ? pageRows.map((d, i) => `<tr${_after.has(d) ? ' style="opacity:.45"' : ''}>
-    <td class="text-mute" style="text-align:center;font-size:12px">${_off + i + 1}${_hit.has(d) ? '<div title="' + t('the share reached the cap here', 'الحصة وصلت للسقف هنا') + '" style="color:var(--red);font-weight:800">🔒</div>' : ''}</td>
-    <td class="text-mute" style="font-size:12px;white-space:nowrap">${fmtMonth(d.month)}</td>
-    <td style="font-size:12px;white-space:nowrap">${d.date ? fmtDate(d.date) : '—'}</td>
-    <td class="font-bold" style="font-size:12px">${escapeHtml(d.ref)}${_hit.has(d) ? ' <span class="badge" style="font-size:10px;background:rgba(239,68,68,.14);color:var(--red)">' + t('cap reached', 'وصل السقف') + ' #' + _hit.get(d) + '</span>' : ''}${_after.has(d) ? ' <span class="badge" style="font-size:10px">' + t('after the cap', 'بعد السقف') + '</span>' : ''}</td>
-    <td style="font-size:12px">${escapeHtml(d.customer)}</td>
-    <td>${d.group.icon} ${escapeHtml(d.group.label)}</td>
-    <td>${d.type === 'rent'
-      ? `<span class="badge" style="background:rgba(59,130,246,.14);color:#2563eb;font-size:10px">🏟 ${t('Rent', 'إيجار')}</span>`
-      : `<span class="badge" style="background:rgba(16,185,129,.14);color:var(--green);font-size:10px">🎟 ${t('Membership', 'اشتراك')}</span>`}
-      <span class="text-mute" style="font-size:10px">${escapeHtml(d.sport)}</span></td>
-    <td class="text-right num">${fmt(d.amount)}</td>
-  </tr>`).join('') + `<tr style="font-weight:800;border-top:2px solid var(--border)"><td colspan="7">${t('Total', 'الإجمالي')} · ${fDetails.length} ${t('lines', 'بند')}</td><td class="text-right num">${fmt(fTotal)}</td></tr>` : `<tr><td colspan="8" class="text-mute" style="text-align:center;padding:16px">${details.length ? t('No lines match the filter.', 'لا توجد بنود مطابقة للفلتر.') : t('No Football / Swimming revenue in the selected month(s).', 'لا يوجد إيراد كرة قدم / سباحة في الأشهر المحددة.')}</td></tr>`;
-
-  main.innerHTML = `
-    <div class="topbar">
-      <div>
-        <h1>🏛 Citadel Report — ${t('agreed monthly amount', 'المبلغ الشهري المتفق عليه')}</h1>
-        <div class="subtitle">${t('The club pays the facility company a share of all Football + Swimming revenue (membership + rent) under a running contract', 'يدفع النادي لشركة المرافق حصة من كل إيرادات كرة القدم والسباحة (اشتراك + إيجار) بموجب عقد جارٍ')}</div>
-      </div>
-      <div class="topbar-actions" style="display:flex;gap:8px;align-items:center">
-        <label class="text-mute" style="font-size:12px;display:flex;align-items:center;gap:4px">${t('Company share', 'حصة الشركة')}
-          <input id="cit-rate" type="number" min="0" max="100" step="0.5" value="${RATE}" style="width:64px" class="btn ghost" /> %
-        </label>
-        ${monthMultiHTML('cit-month', months, window._citMonths)}
-        <button class="btn ghost" id="cit-export-xlsx" title="${t('Export the summary + contributing invoices to Excel', 'تصدير الملخص + الفواتير إلى Excel')}">📊 ${t('Excel', 'Excel')}</button>
-        <button class="btn ghost" id="cit-export-pdf" title="${t('Open a printable PDF of this report', 'فتح تقرير PDF قابل للطباعة')}">📄 ${t('PDF', 'PDF')}</button>
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px;border:2px solid var(--red)">
-      <div class="card-header"><div>
-        <div class="card-title">🏛 ${t('What we owe Citadel', 'المستحق لسيتاديل')} — ${escapeHtml(scopeLabel)}</div>
-        <div class="card-subtitle">${t('Citadel gets', 'تحصل سيتاديل على')} ${RATE}% ${t('of the Football + Swimming income below (memberships + rent)', 'من دخل كرة القدم والسباحة أدناه (اشتراكات + إيجار)')}</div>
-      </div></div>
-      <div style="display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;padding:4px 4px 12px">
-        <div class="kpi" style="flex:1;min-width:150px;margin:0;border-color:var(--red)"><div class="kpi-label" style="color:var(--red)">${t('Citadel share', 'حصة سيتاديل')}</div><div class="kpi-value num" style="color:var(--red)">${fmt(share)}</div><div class="kpi-sub">${t('total owed', 'إجمالي المستحق')}</div></div>
-      </div>
-    </div>
-
-    <div class="card cit-fold">
-      <div class="card-header"><div>
-        <div class="card-title">${t('Where the income comes from', 'من أين جاء الدخل')}</div>
-        <div class="card-subtitle">${escapeHtml(scopeLabel)} · ${t('each line × ', 'كل بند × ')}${RATE}% ${t('= Citadel share', '= حصة سيتاديل')}</div>
-      </div></div>
-      <div class="table-wrap"><table>
-        <thead><tr>
-          <th>${t('Income', 'الدخل')}</th>
-          <th>${t('What it is', 'ما هو')}</th>
-          <th class="text-right">${t('Amount', 'المبلغ')}</th>
-          <th class="text-right">🏛 ${t('Citadel', 'سيتاديل')} (${RATE}%)</th>
-        </tr></thead>
-        <tbody>${incomeRows}</tbody>
-        <tfoot><tr style="border-top:2px solid var(--border);font-weight:800">
-          <td colspan="2">${t('TOTAL', 'الإجمالي')}</td>
-          <td class="text-right num" style="font-size:15px">${fmt(grand)}</td>
-          <td class="text-right num" style="color:var(--red);font-size:15px">${fmt(rawShare)}</td>
-        </tr><tr style="font-weight:800"><td colspan="3">${t('Citadel share — the agreed amount per month', 'حصة سيتاديل — المبلغ المتفق عليه لكل شهر')}</td><td class="text-right num" style="color:var(--red);font-size:15px">${fmt(share)}</td></tr></tfoot>
-      </table></div>
-    </div>
-
-    <div class="card cit-fold" style="margin-top:16px">
-      <div class="card-header"><div>
-        <div class="card-title">${t('Agreed amount per month', 'المبلغ المتفق عليه لكل شهر')}</div>
-        <div class="card-subtitle">${t('Type what you and Citadel agreed for each month (default', 'اكتب المبلغ المتفق عليه مع سيتاديل لكل شهر (الافتراضي')} ${fmt(citadelAgreedDefault())}). ${t('The real income is shown beside it.', 'والدخل الفعلي ظاهر بجانبه.')}</div>
-      </div></div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>${t('Month', 'الشهر')}</th><th class="text-right">${t('Income', 'الدخل')}</th><th class="text-right">${t('Income', 'الدخل')} × ${RATE}%</th><th class="text-right">${t('Agreed amount', 'المبلغ المتفق عليه')}</th></tr></thead>
-        <tbody>${capRows.length ? capRows.map(x => '<tr><td>' + escapeHtml(fmtMonth(x.m)) + '</td><td class="text-right num">' + fmt(x.g) + '</td><td class="text-right num text-mute">' + fmt(x.r) + '</td><td class="text-right"><input class="cit-agreed" data-m="' + x.m + '" type="number" min="0" step="1" value="' + Math.round(x.c) + '" style="width:110px;text-align:right" /></td></tr>').join('') : '<tr><td colspan="4" class="text-mute" style="text-align:center">' + t('No Football / Swimming income in the selected months', 'لا دخل كرة قدم / سباحة في الأشهر المختارة') + '</td></tr>'}</tbody>
-      </table></div>
-    </div>
-
-    <div class="card cit-fold" style="margin-top:16px">
-      <div class="card-header"><div>
-        <div class="card-title">${t('Contributing invoices', 'الفواتير المساهمة')}</div>
-        <div class="card-subtitle">${fDetails.length} ${t('invoice lines of the period — all of them', 'بند فاتورة في الفترة — كلها')}</div>
-      </div>
-    </div>
-      <div class="table-wrap"><table>
-        <thead><tr>
-          <th style="width:36px;text-align:center">#</th>
-          <th>${t('Month', 'الشهر')}</th>
-          <th>${t('Date', 'التاريخ')}</th>
-          <th>${t('Invoice', 'الفاتورة')}</th>
-          <th>${t('Customer', 'العميل')}</th>
-          <th>${t('Activity', 'النشاط')}</th>
-          <th>${t('Type', 'النوع')}</th>
-          <th class="text-right">${t('Amount (QAR)', 'المبلغ')}</th>
-        </tr>${cfRow}</thead>
-        <tbody>${detailRows}</tbody>
-      </table></div>
-      <div id="cit-pagination"></div>
-    </div>`;
-
-
-  bindMonthMulti('cit-month', (mSel) => { window._citMonths = mSel; PAGES.citadelreport(main); });
-  try { _wireCardCollapse({ querySelectorAll: () => main.querySelectorAll('.cit-fold') }); } catch (_) {}   // v6.1083 — the sections fold / unfold
-  main.querySelectorAll('[data-cf]').forEach(el => {   // v6.1094 — header filters (selects at once, text after a short pause)
-    const isSel = el.tagName === 'SELECT'; let tm = null;
-    el.addEventListener(isSel ? 'change' : 'input', () => {
-      clearTimeout(tm);
-      tm = setTimeout(() => {
-        window._citCF = window._citCF || {}; window._citCF[el.dataset.cf] = el.value; if (window._citPg) window._citPg.page = 1;
-        const key = el.dataset.cf, pos = el.selectionStart; PAGES.citadelreport(main);
-        const n = main.querySelector('[data-cf="' + key + '"]'); if (n && n.tagName === 'INPUT') { n.focus(); try { n.setSelectionRange(pos, pos); } catch (_) {} }
-      }, isSel ? 0 : 250);
-    });
-  });
-  renderPagination('cit-pagination', _pg, fDetails.length, () => PAGES.citadelreport(main));
-  main.querySelectorAll('.cit-agreed').forEach(inp => inp.addEventListener('change', e => { if (citadelSetAgreed(e.target.dataset.m, e.target.value)) { save(); PAGES.citadelreport(main); } else { toast(t('Enter a whole number, 0 or more', 'اكتب رقمًا صحيحًا 0 أو أكثر'), 'error'); PAGES.citadelreport(main); } }));
-  $('#cit-rate')?.addEventListener('change', e => {
-    const v = parseFloat(e.target.value);
-    if (!isNaN(v) && v >= 0 && v <= 100) { state.settings.citadelRate = v; save(); PAGES.citadelreport(main); }
-  });
-  $('#cit-export-xlsx')?.addEventListener('click', () => citadelReportXlsx(capRows, share, paidToCompany, RATE, CAP, scopeLabel));
-  $('#cit-export-pdf')?.addEventListener('click', () => citadelReportPdf(capRows, share, paidToCompany, RATE, CAP, scopeLabel));
-};
-
-// ═══ ADVERTISING screen (v6.1071) — the statement for the advertising people: ALL the month's invoices and income, WITHOUT the Football Court bookings, and what their share is on it.
-// Income = billed in the month (the same figure every screen uses) minus the Football Court bookings; the share = rate% of what is above the threshold (Preferences: default 25% above 52,000).
-function advMonthData(ym) {
-  const rows = []; let court = 0;
-  const byAct = {};
-  for (const inv of (state.invoices || [])) {
-    if (!inv || inv.deleted) continue;
-    const sh = invoiceMonthShare(inv, ym); if (!sh) continue;
-    const amt = invoiceTotal(inv) * sh;
-    if (isFootballCourtInvoice(inv)) { court += amt; continue; }
-    const lines = (inv.lineItems || []).filter(l => l && l.sport);
-    let acts;
-    if (lines.length) { acts = []; lines.forEach(l => { const a = (Number(l.price) || 0) * sh; acts.push(l.sport); byAct[l.sport] = (byAct[l.sport] || 0) + a; }); acts = [...new Set(acts)]; }
-    else { const k = inv.sport || inv.category || t('Other', 'أخرى'); acts = [k]; byAct[k] = (byAct[k] || 0) + amt; }
-    const ci = (typeof customerInfo === 'function') ? customerInfo(inv) : null;
-    rows.push({ inv, amount: amt, acts, customer: (ci && ci.name) || inv.customerName || '—', date: String(inv.date || '').slice(0, 10), ref: inv.ref || ('#' + inv.id) });
-  }
-  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.ref).localeCompare(String(a.ref)));
-  const income = rows.reduce((s, r) => s + r.amount, 0);
-  return { rows, court, byAct, income, billed: income + court };
-}
+// v6.1155 — the Citadel Report page was removed; the Citadel screen under Settings is unchanged
 window.openAdvertisingFor = function (ym) {
   if (currentRole() !== 'admin') return;
   window._advMonth = String(ym || TODAY || '').slice(0, 7); navigate('advertising');
@@ -17459,6 +17202,58 @@ function loadTesseract() {
   });
 }
 
+// v6.1153 — MEMBER PHOTO from the scanned ID. Careful by design: nothing is saved until the user frames the face himself and presses Save on the member; the picture is shrunk to a tiny thumbnail (≈2–4 KB) and only admin / reception see it.
+window._pendingPhoto = undefined;   // undefined = leave as is · null = remove · 'data:image/…' = new thumbnail
+window._idPhotoPreview = function () {
+  const host = document.getElementById('id-photo-prev'); if (!host) return;
+  const m = (state.members || []).find(x => x.id === window._editingMemberId);
+  const cur = window._pendingPhoto !== undefined ? window._pendingPhoto : (m && typeof memberPhotoOf === 'function' ? memberPhotoOf(m) : null);
+  host.innerHTML = cur ? '<img src="' + cur + '" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid var(--green)"><a href="#" onclick="window._pendingPhoto=null;_idPhotoPreview();return false" style="font-size:11px;color:var(--red)">' + t('remove photo', 'حذف الصورة') + '</a>' + (window._pendingPhoto ? '<span class="text-mute" style="font-size:10px">' + t('saved when you press Save', 'تُحفظ عند الضغط على حفظ') + '</span>' : '') : '';
+};
+window.openIdPhotoCrop = function () {
+  const file = window._idScanFile; if (!file) { toast(t('Scan the ID first', 'امسح الهوية أولًا'), 'error'); return; }
+  let panel = document.getElementById('id-photo-panel');
+  if (!panel) {
+    panel = document.createElement('div'); panel.id = 'id-photo-panel';
+    panel.style.cssText = 'margin:8px 0;padding:10px;border:1px dashed var(--green);border-radius:10px;background:rgba(16,185,129,.06)';
+    const row = document.getElementById('id-scan-status'); const host = row && row.parentNode;
+    if (host && host.parentNode) host.parentNode.insertBefore(panel, host.nextSibling);
+  }
+  panel.innerHTML = '<div style="font-size:12px;margin-bottom:6px">' + t('Drag the green square onto the face, make it bigger / smaller, then press “Use this photo”.', 'اسحب المربع الأخضر على الوجه، وكبّره أو صغّره، ثم اضغط «استخدم هذه الصورة».') + '</div>' +
+    '<canvas id="idp-cv" style="max-width:100%;touch-action:none;border-radius:6px;cursor:move"></canvas>' +
+    '<div style="display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap"><label style="font-size:11px">' + t('Size', 'الحجم') + ' <input id="idp-size" type="range" min="40" max="400" value="120"></label>' +
+    '<button type="button" class="btn primary sm" id="idp-ok">✓ ' + t('Use this photo', 'استخدم هذه الصورة') + '</button><button type="button" class="btn ghost sm" id="idp-cancel">' + t('Cancel', 'إلغاء') + '</button></div>';
+  const cv = document.getElementById('idp-cv'), ctx2 = cv.getContext('2d'), img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    const W = Math.min(520, img.width), k = W / img.width, H = Math.round(img.height * k); cv.width = W; cv.height = H;
+    const tall = img.height / img.width > 1.2;   // two cards stacked in one picture → the front card is the top half
+    let sz = Math.round(W * (tall ? 0.20 : 0.19)), bx = Math.round(W * (tall ? 0.72 : 0.69)), by = Math.round(H * (tall ? 0.135 : 0.35));
+    const sizeEl = document.getElementById('idp-size'); sizeEl.max = String(Math.min(W, H)); sizeEl.value = String(sz);
+    const draw = () => { ctx2.clearRect(0, 0, W, H); ctx2.drawImage(img, 0, 0, W, H); ctx2.lineWidth = 3; ctx2.strokeStyle = '#22c55e'; ctx2.strokeRect(bx, by, sz, sz); };
+    draw();
+    let drag = null;
+    cv.onpointerdown = e => { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height; drag = { dx: x - bx, dy: y - by }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} };
+    cv.onpointermove = e => { if (!drag) return; const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height; bx = Math.max(0, Math.min(W - sz, Math.round(x - drag.dx))); by = Math.max(0, Math.min(H - sz, Math.round(y - drag.dy))); draw(); };
+    cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+    sizeEl.oninput = () => { sz = parseInt(sizeEl.value) || sz; bx = Math.max(0, Math.min(W - sz, bx)); by = Math.max(0, Math.min(H - sz, by)); draw(); };
+    document.getElementById('idp-ok').onclick = () => {
+      // crop from the ORIGINAL pixels (not the shrunk preview), then shrink to a tiny square
+      const sx = bx / k, sy = by / k, ss = sz / k;
+      let dim = 96, q = 0.6, out = '';
+      for (let tries = 0; tries < 4; tries++) {
+        const oc = document.createElement('canvas'); oc.width = oc.height = dim; oc.getContext('2d').drawImage(img, sx, sy, ss, ss, 0, 0, dim, dim);
+        out = oc.toDataURL('image/webp', q); if (out.indexOf('data:image/webp') !== 0) out = oc.toDataURL('image/jpeg', q);
+        if (out.length <= 9000) break; q = Math.max(0.35, q - 0.1); if (tries === 1) dim = 80;
+      }
+      if (!/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(out) || out.length > 12000) { toast(t('Could not make a small photo — nothing was saved', 'تعذّر عمل صورة صغيرة — لم يُحفظ شيء'), 'error'); return; }
+      window._pendingPhoto = out; panel.remove(); URL.revokeObjectURL(url); window._idPhotoPreview();
+      toast(t('Photo ready (' + (out.length / 1024).toFixed(1) + ' KB) — it is saved when you press Save on the member', 'الصورة جاهزة (' + (out.length / 1024).toFixed(1) + ' KB) — تُحفظ عند الضغط على حفظ العضو'), 'success');
+    };
+    document.getElementById('idp-cancel').onclick = () => { panel.remove(); URL.revokeObjectURL(url); };
+  };
+  img.onerror = () => { toast(t('Could not open the picture', 'تعذّر فتح الصورة'), 'error'); URL.revokeObjectURL(url); };
+  img.src = url;
+};
 // Read a Qatar residency-permit photo and auto-fill the member form. Fills only
 // EMPTY fields (never overwrites something already typed) and reports what it
 // did so the admin can verify.
@@ -17475,6 +17270,7 @@ async function scanIdCard(file) {
       logger: m => { if (m.status === 'recognizing text') setStatus(`Reading the ID… ${Math.round((m.progress || 0) * 100)}%`); },
     });
     const f = parseQatarId(data && data.text || '');
+    window._idScanFile = file; { const _pb = document.getElementById('id-photo-btn'); if (_pb) _pb.style.display = ''; }   // v6.1153 — the photo step is offered after a scan
     // Fill only empty fields
     const fill = (id, val) => {
       if (!val) return null;
@@ -18591,7 +18387,7 @@ window.editInvoiceQuick = function(id) {
   const linkedSale = (state.sales || []).find(s => s.invoiceId === inv.id);
   const linkedExplicit = linkedSale ? (linkedSale.items || []).map(it => ({
     item: (state.products || []).find(p => p.id === it.productId) || { name: it.name, price: it.unitPrice, category: '' },
-    qty: it.qty, hard: true,
+    qty: it.qty, hard: true, sku: it.sku || (((state.products || []).find(p => p.id === it.productId) || {}).sku) || '',   // v6.1152 — the SKU (size) shows on the row
   })).filter(x => x.item) : [];
   const linkedSoft = [];
   if (linkedExplicit.length === 0) {
@@ -18604,7 +18400,7 @@ window.editInvoiceQuick = function(id) {
       const allFound = nameWords.every(w => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\w*`, 'i').test(descLow));
       if (allFound) {
         if (!linkedSoft.find(x => x.item.id === item.id)) {
-          linkedSoft.push({ item, qty: null, hard: false });
+          linkedSoft.push({ item, qty: null, hard: false, sku: item.sku || '' });
         }
       }
     }
@@ -18619,7 +18415,7 @@ window.editInvoiceQuick = function(id) {
       <div style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:.6px;font-weight:600;margin-bottom:8px">
         📦 Linked inventory${linkedExplicit.length ? '' : ' (auto-matched)'}
       </div>
-      ${linkedItems.map(({item, qty, hard}, _li) => {
+      ${linkedItems.map(({item, qty, hard, sku}, _li) => {
         const _canChg = hard && linkedSale && !linkedSale.historical && inv.category === 'Product' && (currentRole() === 'admin' || currentRole() === 'receptionist');   // v6.970.0
         const remaining = item.id ? (typeof productCurrentStock === 'function' ? productCurrentStock(item.id) : (item.stock || 0)) : 0;
         const threshold = prodThreshold(item);
@@ -18628,7 +18424,7 @@ window.editInvoiceQuick = function(id) {
         return `
           <div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)">
             <div style="flex:1">
-              <div class="font-bold" style="font-size:13px">${escapeHtml(item.name)}${hard && qty ? ` × ${qty}` : ''}</div>
+              <div class="font-bold" style="font-size:13px">${escapeHtml(item.name)}${hard && qty ? ` × ${qty}` : ''}${sku ? ` <span class="badge" style="font-size:11px;background:rgba(91,141,239,.18);color:var(--blue);font-weight:800" title="SKU">${escapeHtml(String(sku))}</span>` : ''}</div>
               <div class="text-mute" style="font-size:11px">${escapeHtml(item.category || '—')} · Unit ${fmt(item.price || 0)} QAR</div>
             </div>
             <div style="text-align:right">
@@ -21855,7 +21651,7 @@ window.openSalariesFor = function (ym) {
 };
 window.openCitadelFor = function (ym) {   // v6.1056 — the pending Citadel row opens the Citadel screen on its month (admin only)
   if (currentRole() !== 'admin') return;
-  window._citMonths = [String(ym || TODAY || '').slice(0, 7)]; navigate('citadelreport');
+  window._citMonths = [String(ym || TODAY || '').slice(0, 7)]; navigate('citadel');
 };
 window.openExpenseReport = function (kind, ym) { window._expRep = { kind, ym }; navigate('expensereport'); };
 PAGES.expensereport = (main) => {
@@ -28462,7 +28258,7 @@ PAGES.attendance = (main) => {
         const sportEsc = sport.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         return `<tr style="${rowStyle2}">
             <td class="att-name-cell" title="${escapeHtml(m.name)} · ${escapeHtml(sport)}${_due2 > 0.5 ? ' · ' + fmt(_due2) + ' QAR due' : ''}">
-              <div style="font-weight:600;display:flex;align-items:center;gap:4px;min-width:0;${isExpired || hist ? 'color:var(--text-mute)' : ''}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${escapeHtml(m.name)}</span><span style="flex:none;white-space:nowrap">${_isMixedRow ? '<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(59,130,246,.15);color:var(--blue)">🎯 ' + t('Mixed', 'مختلط') + '</span>' : ''}${statusBadge}${histBadge}${renewBadge2}${unpaidBadge2}</span></div>
+              <div style="font-weight:600;display:flex;align-items:center;gap:4px;min-width:0;${isExpired || hist ? 'color:var(--text-mute)' : ''}">${memberPhotoImg(m, 26)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${escapeHtml(m.name)}</span><span style="flex:none;white-space:nowrap">${_isMixedRow ? '<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(59,130,246,.15);color:var(--blue)">🎯 ' + t('Mixed', 'مختلط') + '</span>' : ''}${statusBadge}${histBadge}${renewBadge2}${unpaidBadge2}</span></div>
               ${m.nameArabic ? `<div dir="rtl" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isExpired ? 'color:var(--text-mute)' : ''}">${escapeHtml(m.nameArabic)}</div>` : ''}
               <div class="text-mute" style="font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(sport)}${_isMixedRow ? ' · ' + escapeHtml(t('multi-coach', 'عدة مدربين')) : (!isCampSport(sport) ? ' · ' + escapeHtml(coachName(coachId)) : '')}${attPrivTag(rowPrivate(m, sport, coachId))}</div>
             </td>
@@ -28634,7 +28430,7 @@ PAGES.attendance = (main) => {
       return `
         <tr style="${rowStyle}">
           <td class="att-name-cell" title="${escapeHtml(m.name)} · ${escapeHtml(sport)}${_isMixedRow ? ' · ' + escapeHtml(t('multi-coach', 'عدة مدربين')) : (!isCampSport(sport) ? ' · ' + escapeHtml(coachName(coachId)) : '')}${isExpired ? ' · expired ' + fmtDate(m.expiryDate) : ''}${_due > 0.5 ? ' · ' + fmt(_due) + ' QAR due' : ''}">
-            <div style="font-weight:600;display:flex;align-items:center;gap:4px;min-width:0;${isExpired || hist ? 'color:var(--text-mute)' : ''}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${escapeHtml(m.name)}</span><span style="flex:none;white-space:nowrap">${_isMixedRow ? '<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(59,130,246,.15);color:var(--blue)">🎯 ' + t('Mixed', 'مختلط') + '</span>' : ''}${statusBadge}${histBadge}${campOverBadge}${sportOverBadge}${renewBadge}${unpaidBadge}</span></div>
+            <div style="font-weight:600;display:flex;align-items:center;gap:4px;min-width:0;${isExpired || hist ? 'color:var(--text-mute)' : ''}">${memberPhotoImg(m, 26)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${escapeHtml(m.name)}</span><span style="flex:none;white-space:nowrap">${_isMixedRow ? '<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(59,130,246,.15);color:var(--blue)">🎯 ' + t('Mixed', 'مختلط') + '</span>' : ''}${statusBadge}${histBadge}${campOverBadge}${sportOverBadge}${renewBadge}${unpaidBadge}</span></div>
             ${m.nameArabic ? `<div dir="rtl" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${isExpired ? 'color:var(--text-mute)' : ''}">${escapeHtml(m.nameArabic)}</div>` : ''}
             <div class="text-mute" style="font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(sport)}${_isMixedRow ? ' · ' + escapeHtml(t('pick sport + coach per class', 'اختر الرياضة والمدرب لكل حصة')) : (!isCampSport(sport) ? ' · ' + escapeHtml(coachName(coachId)) : '')}${attPrivTag(rowPrivate(m, sport, coachId))}</div>
           </td>
@@ -34157,7 +33953,7 @@ PAGES.mymembership = (main) => {
   }
 
   main.innerHTML = `
-    <div class="topbar"><div><h1 style="color:${nameColor}">${escapeHtml(m.name)}</h1><div class="subtitle">${ageTxt}${m.gender ? escapeHtml(t(m.gender, m.gender === 'Female' ? 'أنثى' : 'ذكر')) + ' · ' : ''}${t('My Membership', 'عضويتي')}${isRealPhone && isRealPhone(m.phone) ? ' · ' + escapeHtml(m.phone) : ''}</div></div>
+    <div class="topbar"><div><h1 style="color:${nameColor}">${memberPhotoImg(m, 48)}${escapeHtml(m.name)}</h1><div class="subtitle">${ageTxt}${m.gender ? escapeHtml(t(m.gender, m.gender === 'Female' ? 'أنثى' : 'ذكر')) + ' · ' : ''}${t('My Membership', 'عضويتي')}${isRealPhone && isRealPhone(m.phone) ? ' · ' + escapeHtml(m.phone) : ''}</div></div>
       <div class="topbar-actions">
         <button class="btn ghost" onclick="window._myScheduleICS(${m.id})" title="${t('Add your classes to your phone calendar', 'أضف حصصك إلى تقويم هاتفك')}">📅 ${t('Add to calendar', 'إضافة للتقويم')}</button>
         <button class="btn ghost" onclick="window._attPdfSubscription(${m.id})" title="${t('Download your attendance sheet', 'حمّل ورقة حضورك')}">📄 ${t('Attendance report', 'تقرير الحضور')}</button>
@@ -34557,7 +34353,7 @@ PAGES.coachhome = (main) => {
           <th class="text-right">${t('This month', 'هذا الشهر')}</th><th class="text-right">${t('Rate', 'النسبة')}</th><th>${t('Last attended', 'آخر حضور')}</th>
         </tr></thead><tbody>
         ${roster.map(r => `<tr${r.atRisk ? ' style="background:rgba(239,68,68,.06)"' : ''}>
-          <td>${escapeHtml(r.name)}${r.atRisk ? ` <span class="badge expired" title="${t('Low attendance', 'حضور منخفض')}">⚠ ${t('at risk', 'متعثّر')}</span>` : ''}</td>
+          <td>${memberPhotoImg(r.mem, 30)}${escapeHtml(r.name)}${r.atRisk ? ` <span class="badge expired" title="${t('Low attendance', 'حضور منخفض')}">⚠ ${t('at risk', 'متعثّر')}</span>` : ''}</td>
           <td class="text-mute">${escapeHtml((r.sports || []).join(', ') || '—')}</td>
           <td class="text-right num">${(r.mem && memberAge(r.mem.birthdate) != null) ? memberAge(r.mem.birthdate) : '<span class="text-mute">—</span>'}</td>
           <td>${(r.mem && r.mem.level) ? escapeHtml(r.mem.level) : '<span class="text-mute">—</span>'}</td>
