@@ -7409,7 +7409,7 @@ function _memberMoneyRows(m) {
   const _switchedSports = new Set((m.subscriptions || []).filter(s => s && s.switchedAwayTo).map(s => s.activity));
   rows.forEach(g => { g.switched = _switchedSports.has(g.sport); });
   let pool = paidTotal;
-  for (const g of rows) { const tp = Math.min(g.price, Math.max(0, tagged[g.sport] || 0)); g.paid = tp; pool = Math.round((pool - tp) * 100) / 100; }
+  for (const g of rows) { const tp = Math.min(g.price, Math.max(0, tagged[g.sport] || 0)); g.paid = tp; tagged[g.sport] = Math.round(((tagged[g.sport] || 0) - tp) * 100) / 100; pool = Math.round((pool - tp) * 100) / 100; }   // a sport-tagged payment is spent ONCE, even when two rows share the sport name (Private + normal Kick Boxing)
   const fillOrder = rows.slice().sort((a, b) => (a.switched ? 1 : 0) - (b.switched ? 1 : 0));   // active first, switched last
   for (const g of fillOrder) { const need = Math.max(0, Math.round((g.price - g.paid) * 100) / 100); const add = Math.max(0, Math.min(need, pool)); g.paid = Math.round((g.paid + add) * 100) / 100; pool = Math.round((pool - add) * 100) / 100; }
   for (const g of rows) g.remaining = Math.max(0, Math.round((g.price - g.paid) * 100) / 100);
@@ -7476,10 +7476,11 @@ function _groupInvoiceCaps(g) {
     const inv = (state.invoices || []).find(i => i.id === p.invId);
     const paid = inv ? invoicePaidForSport(inv, g.sport === '—' ? undefined : g.sport) : 0;
     let cap = Math.max(0, Math.round((p.line - paid) * 100) / 100);
+    if (inv) cap = Math.min(cap, Math.max(0, Math.round(invoiceBalance(inv) * 100) / 100));   // never put money on an invoice that is already fully paid (a +360/-360 reversal pair made one look unpaid)
     cap = Math.min(cap, left); left = Math.round((left - cap) * 100) / 100;
     return { invId: p.invId, cap };
   });
-  if (left > 0.005) caps[caps.length - 1].cap = Math.round((caps[caps.length - 1].cap + left) * 100) / 100;   // pooled netting left a difference no single invoice shows: the newest takes it
+  if (left > 0.005) { let ti = -1; for (let k = caps.length - 1; k >= 0; k--) { const iv = (state.invoices || []).find(i => i.id === caps[k].invId); if (iv && invoiceBalance(iv) > 0.005) { ti = k; break; } } if (ti >= 0) caps[ti].cap = Math.round((caps[ti].cap + left) * 100) / 100; }   // no invoice of this group has a real balance: the difference is a display artefact, nothing is collected for it   // pooled netting left a difference no single invoice shows: the newest takes it
   return caps;
 }
 // v6.773 — a payment that sits on the WRONG invoice: one invoice paid MORE than it costs while another invoice of the same member is still unpaid
@@ -12157,7 +12158,7 @@ function _grpGroupable(sport) { return !!sport && sport !== MIXED && !(typeof is
 function memberTakesSportNow(m, sport) {
   if (!m || m.deleted || !_grpGroupable(sport)) return false;
   const subs = (m.subscriptions || []).filter(s => s && !s.deleted && (s.activity || '') === sport);
-  if (subs.length) return subs.some(s => !s.end || String(s.end) >= TODAY);
+  if (subs.length) return subs.some(s => !subIsWithdrawn(m, s) && (!s.end || String(s.end) >= TODAY));   // v6.1163 — D5
   return [m.sport, ...((m.enrollments || []).map(e => e && e.sport))].filter(Boolean).includes(sport);
 }
 function memberSportsNow(m) {
@@ -14220,22 +14221,23 @@ function monthFilterYears(dataMonths) {
   return [...s].sort((a, b) => b - a);
 }
 // Months of ONE year, newest first: Jan → Dec, capped at the CURRENT month for the current year.
-function calendarMonths(year) {
+function calendarMonths(year, dataMonths) {
   const cy = _mmCurYear(), cm = _mmCurMonth();
   const y = parseInt(year, 10) || cy;
-  const last = (y === cy) ? cm : 12;
+  let last = (y === cy) ? cm : 12;
+  if (y === cy) for (const m of _mmValidMonths(dataMonths)) if (parseInt(m.slice(0, 4), 10) === y) last = Math.max(last, parseInt(m.slice(5), 10));   // v6.1162 — a month that already has data (e.g. a December invoice) is listed even before it starts
   const out = []; for (let m = last; m >= 1; m--) out.push(y + '-' + String(m).padStart(2, '0'));
   return out;
 }
 // Month checkboxes for one OR MORE years (v6.461 — multi-year). When several years are shown they
 // get a small year sub-header so "Aug 2026" and "Aug 2025" are never confused.
-function _mmMonthOptsMulti(yearsArr, selSet) {
+function _mmMonthOptsMulti(yearsArr, selSet, dataMonths) {
   const ys = ((yearsArr && yearsArr.length) ? yearsArr.slice() : [_mmCurYear()])
     .map(y => parseInt(y, 10)).filter(Boolean).sort((a, b) => b - a);
   const multi = ys.length > 1;
   return ys.map(y => {
     const hdr = multi ? `<div class="mm-yr-hdr" style="font-size:10px;font-weight:700;color:var(--text-mute);letter-spacing:.4px;padding:5px 6px 2px">${y}</div>` : '';
-    const opts = calendarMonths(y).map(m =>
+    const opts = calendarMonths(y, dataMonths).map(m =>
       `<label class="mm-opt" style="${_MM_OPT_STYLE}"><input type="checkbox" value="${m}" ${selSet.has(m) ? 'checked' : ''}/> ${fmtMonth(m)}</label>`
     ).join('');
     return hdr + opts;
@@ -14370,6 +14372,7 @@ if (typeof window !== 'undefined') {
 }
 
 function monthMultiHTML(id, months, selected) {
+  (window._mmData = window._mmData || {})[id] = months;   // so the year toggle re-lists the same months
   const sel = new Set(_mmValidMonths(selected));
   const years = monthFilterYears([].concat(_mmValidMonths(months), [...sel]));
   // Years whose months are shown in the picker — now a MULTI-select (v6.461, was a single <select>).
@@ -14389,7 +14392,7 @@ function monthMultiHTML(id, months, selected) {
       <button type="button" class="btn ghost mm-btn" style="min-width:140px;text-align:start">📅 <span class="mm-label">${label}</span> <span style="opacity:.6">▾</span></button>
       <div class="mm-pop" style="display:none;position:absolute;z-index:60;top:calc(100% + 4px);inset-inline-start:0;background:var(--card,#fff);border:1px solid var(--border);border-radius:8px;padding:6px;min-width:190px;max-height:300px;overflow:auto;box-shadow:0 10px 28px rgba(0,0,0,.28)">
         <label class="mm-opt mm-all" style="${_MM_OPT_STYLE};font-weight:700;border-bottom:1px solid var(--border);margin-bottom:4px;padding-bottom:6px;border-radius:0"><input type="checkbox" class="mm-all-cb" ${!sel.size ? 'checked' : ''}/> ${t('All months', 'كل الأشهر')}</label>
-        <div class="mm-months">${_mmMonthOptsMulti([...activeYears], sel)}</div>
+        <div class="mm-months">${_mmMonthOptsMulti([...activeYears], sel, months)}</div>
       </div>
     </div>
   </div>`;
@@ -14434,7 +14437,7 @@ function bindMonthMulti(id, onChange) {
     const keep = new Set(current());
     let ys = checkedYears();
     if (!ys.length) { const first = yearBoxes()[0]; if (first) { first.checked = true; ys = [parseInt(first.value, 10)]; } }
-    if (monthsBox) { monthsBox.innerHTML = _mmMonthOptsMulti(ys, keep); bindMonthBoxes(); }
+    if (monthsBox) { monthsBox.innerHTML = _mmMonthOptsMulti(ys, keep, (window._mmData || {})[id]); bindMonthBoxes(); }
     relabel(); onChange(current());
   }));
   if (allCb) allCb.addEventListener('change', () => { if (allCb.checked) boxes().forEach(b => { b.checked = false; }); relabel(); onChange(current()); });
@@ -18467,6 +18470,26 @@ window._efDeletePayment = function (invId, idx, amount, date) {
   closeModal();
   withCloudConfirm({ verify: [{ collection: 'invoices', id: inv.id }], okMsg: t('Payment entry deleted', 'تم حذف قيد الدفع'), afterOk: () => { render(); editInvoiceQuick(inv.id); } });
 };
+// v6.1163 — D1: set an invoice's total by scaling its lines (same share each), the rounding cent lands on the last counted line
+function setInvoiceTotal(inv, newTotal) {
+  newTotal = Math.round((Number(newTotal) || 0) * 100) / 100;
+  const lis = Array.isArray(inv.lineItems) ? inv.lineItems : [];
+  if (!lis.length) { inv.amount = newTotal; if (typeof stampUpdate === 'function') stampUpdate(inv); return; }
+  const sportedSum = lis.reduce((s, li) => s + (li && li.sport ? (Number(li.price) || 0) : 0), 0);
+  const hasSported = lis.some(li => li && li.sport);
+  const counted = lis.filter(li => li && !(hasSported && !li.sport && Math.abs((Number(li.price) || 0) - sportedSum) < 0.5));
+  const cur = counted.reduce((s, li) => s + (Number(li.price) || 0), 0);
+  if (!counted.length) { inv.amount = newTotal; return; }
+  let left = newTotal;
+  counted.forEach((li, i) => {
+    const p = (i === counted.length - 1) ? left : Math.round((cur > 0 ? (Number(li.price) || 0) / cur * newTotal : newTotal / counted.length) * 100) / 100;
+    li.price = Math.round(p * 100) / 100;
+    left = Math.round((left - li.price) * 100) / 100;
+  });
+  inv.amount = newTotal;
+  if (typeof stampUpdate === 'function') stampUpdate(inv);
+}
+window.setInvoiceTotal = setInvoiceTotal;
 window.editInvoiceQuick = function(id) {
   if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast('Only admins can edit invoices', 'error'); return; }
   const inv = state.invoices.find(i => i.id === id);
@@ -18576,7 +18599,7 @@ window.editInvoiceQuick = function(id) {
       </div>
       <div class="form-row">
         <div class="field"><label>Method</label><select id="ef-method"><option value="cash" ${inv.method==='cash'?'selected':''}>Cash</option><option value="card" ${inv.method==='card'?'selected':''}>Card</option><option value="fawran" ${inv.method==='fawran'?'selected':''}>Fawran</option></select></div>
-        <div class="field"><label>Amount / total (QAR)</label><input id="ef-amt" type="number" step="0.01" value="${inv.amount}" oninput="document.getElementById('ef-balance').textContent=Math.max(0,(parseFloat(document.getElementById('ef-amt').value)||0)-(parseFloat(document.getElementById('ef-paid').value)||0)).toFixed(2)" /></div>
+        <div class="field"><label>Amount / total (QAR)</label><input id="ef-amt" type="number" step="0.01" value="${invoiceTotal(inv)}" oninput="document.getElementById('ef-balance').textContent=Math.max(0,(parseFloat(document.getElementById('ef-amt').value)||0)-(parseFloat(document.getElementById('ef-paid').value)||0)).toFixed(2)" /></div>
       </div>
       <div class="form-row">
         <div class="field"><label>Paid / collected (QAR) <span class="text-mute" style="font-size:10px">(correct a wrong entry)</span></label><input id="ef-paid" type="number" step="0.01" min="0" value="${invoicePaid(inv)}" oninput="document.getElementById('ef-balance').textContent=Math.max(0,(parseFloat(document.getElementById('ef-amt').value)||0)-(parseFloat(document.getElementById('ef-paid').value)||0)).toFixed(2)" /></div>
@@ -18602,6 +18625,14 @@ window.editInvoiceQuick = function(id) {
     actions: [
       { label: 'Cancel', class: 'btn ghost', onclick: closeModal },
       { label: 'Save', class: 'btn primary', onclick: () => {
+        // v6.1163 — D1: the typed total must not drop under what is already collected (refund first); checked before anything is changed
+        const _typedTotal = Math.round((parseFloat($('#ef-amt').value) || 0) * 100) / 100;
+        const _totalChanged = Math.abs(_typedTotal - invoiceTotal(inv)) > 0.005;
+        if (_totalChanged) {
+          const _pf = parseFloat($('#ef-paid').value);
+          const _keepPaid = $('#ef-split') && $('#ef-split').checked ? 0 : (isNaN(_pf) ? invoicePaid(inv) : _pf);
+          if (_typedTotal + 0.005 < _keepPaid) { toast(t(`The amount (${fmt(_typedTotal)}) is lower than what was paid (${fmt(_keepPaid)}) — refund the difference first`, `المبلغ (${fmt(_typedTotal)}) أقل من المدفوع (${fmt(_keepPaid)}) — ارجع الفرق أولاً`), 'error'); return; }
+        }
         inv.description = $('#ef-desc').value.trim();
         inv.category = $('#ef-category').value;
         inv.activityType = (inv.category === 'Court Rental' || inv.category === 'Boxing Room') ? 'rental' : inv.category === 'Product' ? 'sale' : 'subscription';
@@ -18640,7 +18671,7 @@ window.editInvoiceQuick = function(id) {
             if (typeof stampUpdate === 'function') stampUpdate(inv);
             if (typeof audit === 'function') audit('invoice.payment_method', 'invoice:' + inv.id, (inv.ref || '#' + inv.id) + ': payment method corrected — ' + _pmDone.join(', '), { invoiceId: inv.id });
           } }
-        inv.amount = parseFloat($('#ef-amt').value) || 0;
+        if (_totalChanged) { setInvoiceTotal(inv, _typedTotal); } else { inv.amount = invoiceTotal(inv); }   // v6.1163 — the lines carry the bill
         inv.date = $('#ef-date').value;
         inv.month = inv.date.slice(0, 7);
         // v6.686 — payment dates edited in the dialog: re-date those payment rows (the amount and method stay; the month follows the date).
@@ -19940,7 +19971,7 @@ window.printInvoicePDF = function(id, opts) {   // opts.returnHtml → give the 
         ].filter(Boolean).map(x => `<div class="item-sub" dir="ltr">${x}</div>`).join('');
         const arLines = [
           `${count} ${unitAr}`,
-          isCamp ? `صدرت ${liIssueAr}` : `المدرب: ${escapeHtml(li.coach || '—')} · صدرت ${liIssueAr}`,
+          `صدرت ${liIssueAr}`,   // v6.1163 — Arabic block is Arabic only (the coach name is on the English line)
         ].filter(Boolean).map(x => `<div class="item-sub" dir="rtl" style="color:var(--muted,#888)">${x}</div>`).join('');
         return `
       <tr>
@@ -21704,6 +21735,28 @@ function adShareSettings() {
 // v6.1070 — the income the advertising share is taken on: everything billed in the month EXCEPT the Football Court bookings (rentals). Football memberships, the pool and every other income stay.
 function isFootballCourtInvoice(i) { return !!i && i.activityType === 'rental' && (i.sport === 'Football Court' || i.category === 'Court Rental'); }
 function adIncomeFor(ym) { return billedInMonth(ym) - billedInMonth(ym, isFootballCourtInvoice); }
+// v6.1163 — D2: the month's statement data (was called by the Advertising screen but missing): invoices billed in ym WITHOUT the Football Court bookings, income by activity, the court amount left out
+function advMonthData(ym) {
+  const rows = [], byAct = {};
+  let billed = 0, court = 0;
+  for (const i of (state.invoices || [])) {
+    if (!i || i.deleted) continue;
+    const amt = invoiceBilledInMonth(i, ym);
+    if (Math.abs(amt) < 0.005) continue;
+    billed += amt;
+    if (isFootballCourtInvoice(i)) { court += amt; continue; }
+    const lis = (Array.isArray(i.lineItems) ? i.lineItems : []).filter(li => li && (Number(li.price) || 0) !== 0);
+    const lineSum = lis.reduce((x, li) => x + (Number(li.price) || 0), 0);
+    const acts = [];
+    if (lis.length && Math.abs(lineSum) > 0.005) { for (const li of lis) { const a = li.sport || i.category || 'Other'; if (!acts.includes(a)) acts.push(a); byAct[a] = (byAct[a] || 0) + (Number(li.price) || 0) / lineSum * amt; } }
+    else { const a = i.sport || i.category || 'Other'; acts.push(a); byAct[a] = (byAct[a] || 0) + amt; }
+    const m = i.customerId != null ? (state.members || []).find(x => x.id === i.customerId) : null;
+    rows.push({ date: i.date || '', ref: i.ref || ('#' + i.id), customer: (m && m.name) || i.customerName || '—', acts, amount: amt });
+  }
+  rows.sort((x, y) => String(x.date).localeCompare(String(y.date)) || String(x.ref).localeCompare(String(y.ref)));
+  for (const k of Object.keys(byAct)) byAct[k] = Math.round(byAct[k] * 100) / 100;
+  return { rows, byAct, billed, court, income: billed - court };
+}
 function advertisingAmount(income, cfg) { cfg = cfg || adShareSettings(); return Math.round(Math.max(0, (Number(income) || 0) - cfg.threshold) * cfg.rate) / 100; }
 function _monthEndIso(ym) { const y = parseInt(ym.slice(0, 4), 10), m = parseInt(ym.slice(5, 7), 10); return ym + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0'); }
 // v6.804 — the Citadel company share is NO LONGER an automatic expense (only the Bank Commission is). Rows that were auto-posted before are kept as ordinary expenses
@@ -30061,7 +30114,7 @@ window.withdrawSport = function(memberId, sport) {
 
   // Show the withdrawal confirmation modal
   showModal({
-    title: `↩ Withdraw ${m.name} from ${sport}`,
+    title: `↩ Withdraw ${escapeHtml(m.name)} from ${escapeHtml(sport)}`,   // v6.1163 — D3: names are text
     body: `
       <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.25);border-radius:8px;padding:12px;margin-bottom:14px;font-size:12px">
         <div style="font-weight:700;margin-bottom:6px;color:var(--accent-2)">⚠ This will:</div>
@@ -30197,6 +30250,8 @@ window.withdrawSport = function(memberId, sport) {
           invoiceRef: withdrawRef,
           createdAt: new Date().toISOString(),
         });
+        // v6.1163 — D5: the sport's packages stop counting (roster / coach students) from the withdrawal
+        for (const _s of (m.subscriptions || [])) { if (_s && !_s.deleted && (_s.activity || '') === sport && _s.status !== 'Withdrawn') _s.status = 'Withdrawn'; }
         // Remove from enrollments
         m.enrollments = (m.enrollments || []).filter(e => e.sport !== sport);
         // Recalculate expiry: latest end across remaining enrollments via subs
@@ -30421,7 +30476,7 @@ window.switchSport = function(memberId) {
   let targets = [{ sport: defaultToSport, coachId: defaultFrom.coachId, classes: null }];
 
   showModal({
-    title: `🔄 Switch Sport · ${m.name}`,
+    title: `🔄 Switch Sport · ${escapeHtml(m.name)}`,   // v6.1163 — D3
     body: `
       <div style="background:rgba(91,141,239,.06);border:1px solid rgba(91,141,239,.2);border-radius:8px;padding:10px;margin-bottom:14px;display:flex;gap:10px;align-items:flex-start">
         <div style="font-size:18px">💡</div>
