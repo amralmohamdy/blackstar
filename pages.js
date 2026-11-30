@@ -980,14 +980,15 @@ PAGES.dashboard = (main) => {
         <div class="kpi-value num">${fmt(s.currExpenses + (s.currSalaries - (s.currProfit - s.currProfitAccrual)) + s.unpaidTotal)} <span style="font-size:13px;color:var(--text-dim);font-weight:500">QAR · ${t('owed', 'مستحق')}</span></div>
         <div class="kpi-delta flat" title="${t('Cash paid out = what the Expenses screen shows (all recorded expenses this month, incl. salary payments entered).', 'النقد المدفوع = ما تعرضه شاشة المصروفات (كل المصروفات المسجّلة هذا الشهر شاملة رواتب مدفوعة).')}">💵 ${fmt(s.currCashExpenses)} ${t('cash paid', 'مدفوع نقداً')}</div>
         ${(s.salOwedN > 0 || Math.abs(s.salPaidOut || 0) > 0.5) ? `<div class="kpi-delta flat" style="margin-top:4px;font-weight:700;cursor:pointer" onclick="event.stopPropagation();navigate('salaries')" title="${t('NET salaries still to pay, person by person, exactly as the Salaries screen shows them (after advances, late adjustments and what was already paid).  A person with a negative balance (advance more than pay) is not counted here. The Net Profit below counts every riyal already paid out for salaries (payments, advances, extras, external coaches) PLUS what is still to pay, so paying a coach does not change it. Click to open the Salaries screen.', 'صافي المرتبات المتبقية للدفع، شخصًا بشخص، كما تعرضها شاشة المرتبات (بعد السلف والتعديلات المتأخرة وما دُفع). من رصيده سالب (سلفة أكبر من راتبه) غير محسوب هنا. صافي الربح بالأسفل يحسب كل ما خرج فعلًا للمرتبات (دفعات وسلف وزيادات ومدربون خارجيون) + المتبقي، فدفع مرتب مدرب لا يغيّره. اضغط لفتح شاشة المرتبات.')}">👥 ${fmt(s.salPaidOut)} ${t('salaries paid out', 'مرتبات مدفوعة')} + ${fmt(s.salOwed)} ${t('still to pay', 'متبقي')} · ${s.salOwedN} ${t('people', 'أشخاص')}</div>` : ''}
-        ${s.unpaidTotal > 0 ? `<div class="kpi-delta flat" style="margin-top:4px" title="${t('Owed but not paid yet, added to this card and to Net Profit on the Dashboard only (nothing is recorded as an expense): the monthly rent, the Citadel share and the marketing share (25% of the income above 52,000) still unpaid.', 'مستحق ولم يُدفع بعد، يُضاف لهذا الكارت وصافي الربح في لوحة المعلومات فقط (لا يُسجَّل كمصروف): إيجار الشهر + حصة سيتادل + حصة التسويق (25% من الدخل فوق 52,000) غير المدفوعة.')}">⏳ ${fmt(s.unpaidRent)} ${t('rent', 'إيجار')} + ${fmt(s.unpaidCitadel)} Citadel${s.unpaidAdvertising > 0.004 ? ` + ${fmt(s.unpaidAdvertising)} ${t('Marketing 25%', 'تسويق 25%')}` : ''} ${t('not paid yet', 'لم تُدفع بعد')}${currentRole() === 'admin' ? ` <a href="#" onclick="event.stopPropagation();window.dashEditUnpaidRent();return false" title="${t('Change the monthly rent amount', 'تغيير مبلغ الإيجار الشهري')}">✎</a>` : ''}</div>` : ''}
+        ${s.unpaidTotal > 0 ? `<div class="kpi-delta flat" style="margin-top:4px" title="${t('Owed but not paid yet, added to this card and to Net Profit on the Dashboard only (nothing is recorded as an expense): the monthly rent, the Citadel share and the marketing share (25% of the income above 52,000) still unpaid.', 'مستحق ولم يُدفع بعد، يُضاف لهذا الكارت وصافي الربح في لوحة المعلومات فقط (لا يُسجَّل كمصروف): إيجار الشهر + حصة سيتادل + حصة التسويق (25% من الدخل فوق 52,000) غير المدفوعة.')}">⏳ ${fmt(s.unpaidRent)} ${t('rent', 'إيجار')}${s.unpaidAdvertising > 0.004 ? ` + ${fmt(s.unpaidAdvertising)} ${t('Marketing 25%', 'تسويق 25%')}` : ''} ${t('not paid yet', 'لم تُدفع بعد')}${currentRole() === 'admin' ? ` <a href="#" onclick="event.stopPropagation();window.dashEditUnpaidRent();return false" title="${t('Change the monthly rent amount', 'تغيير مبلغ الإيجار الشهري')}">✎</a>` : ''}</div>` : ''}
       </div>
-      <div class="kpi ${(s.currProfit - s.unpaidTotal) >= 0 ? 'green' : 'red'}" style="cursor:pointer" onclick="navigate('reports')" title="${t('Click to open the Reports', 'اضغط لفتح التقارير')}${s.unpaidTotal > 0 ? ' · ' + t('after the unpaid rent + Citadel shown on the expenses card', 'بعد الإيجار وسيتادل غير المدفوعين الظاهرين في كارت المصروفات') : ''}">
-        <div class="kpi-icon">${(s.currProfit - s.unpaidTotal) >= 0 ? '📈' : '📉'}</div>
-        <div class="kpi-label">${s.periodShort} ${t('Net Profit','صافي الربح')}</div>
-        <div class="kpi-value num">${fmt(s.currProfit - s.unpaidTotal)} <span style="font-size:13px;color:var(--text-dim);font-weight:500">QAR</span></div>
-        ${kpiDelta(s.currProfit - s.unpaidTotal, s.prevProfit)}
-        ${sparkline([s.prevProfit, s.currProfit - s.unpaidTotal])}
+      <div class="kpi ${(s.currProfit - s.unpaidTotal - (s.currDue || 0)) >= 0 ? 'green' : 'red'}" style="cursor:pointer" onclick="navigate('reports')" title="${t('Net profit minus the DUE not collected yet. Under it: the profit if the whole due is collected. Click to open the Reports', 'صافي الربح ناقص الديو غير المحصّل. تحته: الربح لو حصّلت كامل الديو. اضغط لفتح التقارير')}">
+        <div class="kpi-icon">${(s.currProfit - s.unpaidTotal - (s.currDue || 0)) >= 0 ? '📈' : '📉'}</div>
+        <div class="kpi-label">${s.periodShort} ${t('Net Profit − Due','صافي الربح − الديو')}</div>
+        <div class="kpi-value num">${fmt(s.currProfit - s.unpaidTotal - (s.currDue || 0))} <span style="font-size:13px;color:var(--text-dim);font-weight:500">QAR</span></div>
+        ${(s.currDue || 0) > 0.5 ? `<div class="kpi-delta flat" style="margin-top:4px;font-weight:700;color:var(--green)" title="${t('Net profit if every unpaid invoice of this period is collected', 'صافي الربح لو حصّلت كل الفواتير غير المدفوعة في هذه الفترة')}">💰 ${t('If the whole due is collected', 'لو حصّلت كامل الديو')}: ${fmt(s.currProfit - s.unpaidTotal)} QAR <span class="text-mute" style="font-weight:500">(+${fmt(s.currDue)})</span></div>` : ''}
+        ${kpiDelta(s.currProfit - s.unpaidTotal - (s.currDue || 0), s.prevProfit - (s.prevDue || 0))}
+        ${sparkline([s.prevProfit - (s.prevDue || 0), s.currProfit - s.unpaidTotal - (s.currDue || 0)])}
       </div>
       <div class="kpi ${lowStockList.length ? 'red' : 'green'}" style="cursor:pointer" onclick="navigate('products')" title="${t('Products at or below their low-stock threshold — click to restock','أصناف عند أو تحت حد المخزون المنخفض — اضغط لإعادة التزويد')}">
         <div class="kpi-icon">📦</div>
@@ -4425,6 +4426,7 @@ function showMemberForm(m) {
         <button type="button" class="btn ghost sm" id="id-scan-btn" style="color:var(--accent-2);border:1px solid var(--accent-2);white-space:nowrap">📷 Scan Qatar ID</button>
         <input type="file" id="id-scan-file" accept="image/*" capture="environment" style="display:none" />
         <button type="button" class="btn ghost sm" id="id-photo-btn" style="display:none;color:var(--green);border:1px solid var(--green);white-space:nowrap">📸 ${t('Photo from the ID', 'صورة من الهوية')}</button>
+        <button type="button" class="btn ghost sm" id="photo-up-btn" style="white-space:nowrap">📷 ${t('Upload photo', 'رفع صورة')}</button><input type="file" id="photo-up-file" accept="image/*" style="display:none" />
         <span id="id-photo-prev" style="display:inline-flex;align-items:center;gap:6px"></span>
         <span id="id-scan-status" class="text-mute" style="font-size:11px;flex:1;min-width:180px">Upload a photo of the residency permit to auto-fill name, QID, birthdate &amp; nationality. Always double-check what's read.</span>
       </div>
@@ -5273,6 +5275,8 @@ function showMemberForm(m) {
   // Scan-ID: lazy OCR (Tesseract.js, loaded from CDN on first use).
   const scanBtn = document.getElementById('id-scan-btn');
   const scanFile = document.getElementById('id-scan-file');
+  { const _upBtn = document.getElementById('photo-up-btn'), _upFile = document.getElementById('photo-up-file');   // v6.1159 — upload any picture of the member: the face is found, shrunk to ~4 KB, shown for confirmation
+    if (_upBtn && _upFile) { _upBtn.addEventListener('click', () => _upFile.click()); _upFile.addEventListener('change', async e => { const _f = e.target.files && e.target.files[0]; e.target.value = ''; if (!_f) return; if (!/^image\//.test(_f.type || '')) { toast(t('Choose a picture file', 'اختر ملف صورة'), 'error'); return; } toast(t('Making the small photo…', 'جارٍ عمل الصورة المصغّرة…'), 'info'); window._idScanFile = _f; const _ph = await window.autoIdPhoto(_f, { plain: true }); if (_ph) { window._pendingPhoto = _ph; window._idPhotoPreview(); toast(t('Photo ready (' + (_ph.length / 1024 * 0.75).toFixed(1) + ' KB) — check it; it is saved when you press Save', 'الصورة جاهزة (' + (_ph.length / 1024 * 0.75).toFixed(1) + ' KB) — تأكد منها؛ تُحفظ عند الضغط على حفظ'), 'success'); } else toast(t('Could not make a small photo from this picture', 'تعذّر عمل صورة صغيرة من هذه الصورة'), 'error'); }); } }
   { const _phBtn = document.getElementById('id-photo-btn'); if (_phBtn) _phBtn.addEventListener('click', () => openIdPhotoCrop()); if (typeof _idPhotoPreview === 'function') _idPhotoPreview(); }   // v6.1153
   if (scanBtn && scanFile) {
     scanBtn.addEventListener('click', () => scanFile.click());
@@ -17208,7 +17212,67 @@ window._idPhotoPreview = function () {
   const host = document.getElementById('id-photo-prev'); if (!host) return;
   const m = (state.members || []).find(x => x.id === window._editingMemberId);
   const cur = window._pendingPhoto !== undefined ? window._pendingPhoto : (m && typeof memberPhotoOf === 'function' ? memberPhotoOf(m) : null);
-  host.innerHTML = cur ? '<img src="' + cur + '" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid var(--green)"><a href="#" onclick="window._pendingPhoto=null;_idPhotoPreview();return false" style="font-size:11px;color:var(--red)">' + t('remove photo', 'حذف الصورة') + '</a>' + (window._pendingPhoto ? '<span class="text-mute" style="font-size:10px">' + t('saved when you press Save', 'تُحفظ عند الضغط على حفظ') + '</span>' : '') : '';
+  host.innerHTML = cur ? '<img src="' + cur + '" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid var(--green)"><a href="#" onclick="openIdPhotoCrop();return false" style="font-size:11px;color:var(--accent-2)">' + t('adjust', 'تعديل') + '</a><a href="#" onclick="window._pendingPhoto=null;_idPhotoPreview();return false" style="font-size:11px;color:var(--red)">' + t('remove photo', 'حذف الصورة') + '</a>' + (window._pendingPhoto ? '<span class="text-mute" style="font-size:10px">' + t('saved when you press Save', 'تُحفظ عند الضغط على حفظ') + '</span>' : '') : '';
+};
+// v6.1157 — AUTOMATIC photo from the scanned ID. The face is FOUND by a face detector (the browser's own when it has one, else face-api.js from the same CDN as the ID reader); only if no detector is reachable the card layout gives a guess, and a guess is kept only when the crop really looks like skin. It is a SUGGESTION shown in the form: nothing is saved until Save, and it can be adjusted or removed.
+window._idPhotoBox = function (W, H) {
+  const tall = H / W > 0.8;   // the front + the back stacked in one picture (a single front card is about 0.6)
+  const px = tall ? 0.728 : 0.692, pw = tall ? 0.203 : 0.176, py = tall ? 0.145 : 0.358;   // fractions of the PICTURE (measured on real ID / permit pictures)
+  const s = Math.round(W * pw * 1.06);
+  return { x: Math.round(W * px - s * 0.03), y: Math.round(H * py), s };
+};
+// crop a square of the ORIGINAL pixels and shrink it to a tiny WebP (JPEG fallback); '' when it cannot be made small and safe (or, with needSkin, when it does not look like a face)
+window._idPhotoMake = function (img, sx, sy, ss, needSkin) {
+  let dim = 96, q = 0.6, out = '';
+  for (let tries = 0; tries < 5; tries++) {
+    const oc = document.createElement('canvas'); oc.width = oc.height = dim; const cx = oc.getContext('2d'); cx.drawImage(img, sx, sy, ss, ss, 0, 0, dim, dim);
+    if (needSkin && tries === 0) {
+      const px = cx.getImageData(0, 0, dim, dim).data; let skin = 0;
+      for (let i = 0; i < px.length; i += 4) { const r = px[i], g = px[i + 1], b = px[i + 2], y = 0.299 * r + 0.587 * g + 0.114 * b, cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b; if (y > 40 && y < 215 && cb > 77 && cb < 127 && cr > 133 && cr < 173) skin++; }
+      if (skin / (dim * dim) < 0.12) return '';
+    }
+    out = oc.toDataURL('image/webp', q); if (out.indexOf('data:image/webp') !== 0) out = oc.toDataURL('image/jpeg', q);
+    if (out.length <= 5400) break; q = Math.max(0.3, q - 0.1); if (tries === 1) dim = 80; if (tries === 2) dim = 64;   // aim at ~4 KB
+  }
+  return (/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(out) && out.length <= 12000) ? out : '';
+};
+window._loadFaceApi = function () {
+  if (window.faceapi && window.faceapi.nets && window.faceapi.nets.tinyFaceDetector.isLoaded) return Promise.resolve(window.faceapi);
+  return new Promise((res, rej) => {
+    const base = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/';
+    const go = async () => { try { const fa = window.faceapi; await fa.nets.tinyFaceDetector.loadFromUri(base + 'model/'); try { await fa.tf.ready(); const w = document.createElement('canvas'); w.width = w.height = 160; await fa.detectAllFaces(w, new fa.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.3 })); await fa.detectAllFaces(w, new fa.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.3 })); } catch (_) {} res(fa); } catch (e) { rej(e); } };   // one warm-up run: the very first detection after loading can return wrong boxes
+    if (window.faceapi) return go();
+    const s = document.createElement('script'); s.src = base + 'dist/face-api.js'; s.onload = go; s.onerror = () => rej(new Error('face-api not reachable')); document.head.appendChild(s);
+  });
+};
+window.autoIdPhoto = async function (file, opts) {
+  const plain = !!(opts && opts.plain);   // an uploaded photo (not an ID card): the biggest face anywhere, centred crop if none
+  let url = null;
+  try {
+    url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const W = img.width, H = img.height;
+    let face = null;   // {cx, cy, w}: the biggest face on the right half (the photo; the ghost picture on the back is smaller)
+    const pick = list => { if (plain) return list.filter(f => f.w >= Math.min(W, H) * 0.06).sort((p, q) => q.w * (q.h || q.w) - p.w * (p.h || p.w))[0] || null; const r = list.filter(f => f.cx > W * 0.55 && f.w >= W * 0.08 && f.w <= W * 0.32 && (f.h || f.w) / f.w > 0.7 && (f.h || f.w) / f.w < 1.4); if (!r.length) return null; const big = Math.max(...r.map(f => f.w)); return r.filter(f => f.w >= big * 0.85).sort((p, q) => p.cy - q.cy)[0]; };   // a real face: on the right, face-sized and roughly square; the front photo is the TOP one (the back of the card has a second picture lower down; patterns of the card can look like big false faces)
+    if (typeof window.FaceDetector === 'function') {
+      try { const fs = await new window.FaceDetector({ fastMode: true, maxDetectedFaces: 8 }).detect(img); face = pick(fs.map(f => ({ cx: f.boundingBox.x + f.boundingBox.width / 2, cy: f.boundingBox.y + f.boundingBox.height / 2, w: f.boundingBox.width, h: f.boundingBox.height }))); } catch (_) { /* next */ }
+    }
+    if (!face) {
+      try {
+        const fa = await window._loadFaceApi();
+        const ds = await fa.detectAllFaces(img, new fa.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.3 }));
+        face = pick(ds.filter(d => d.score >= 0.5).map(d => ({ cx: d.box.x + d.box.width / 2, cy: d.box.y + d.box.height / 2, w: d.box.width, h: d.box.height })));
+      } catch (_) { /* offline → the layout guess below */ }
+    }
+    let b, needSkin = false;
+    if (face) { const s = Math.round(face.w * (plain ? 1.9 : 1.15)); b = { x: Math.round(face.cx - s / 2), y: Math.round(face.cy - s / 2 - s * (plain ? 0.06 : 0.12)), s }; }
+    else if (plain) { const s = Math.round(Math.min(W, H) * 0.8); b = { x: Math.round((W - s) / 2), y: Math.round((H - s) / 2 - H * 0.04), s }; }   // the detector box is head-and-shoulders: a little tighter, a little higher = the head
+    else { b = window._idPhotoBox(W, H); needSkin = true; }
+    b.s = Math.max(20, Math.min(b.s, W, H)); b.x = Math.max(0, Math.min(W - b.s, b.x)); b.y = Math.max(0, Math.min(H - b.s, b.y));
+    window.__lastIdPhotoBox = { x: b.x, y: b.y, s: b.s, face: !!face };   // for the tests
+    window._idPhotoStart = { x: b.x, y: b.y, s: b.s };   // the adjust panel starts from where the photo was taken
+    return window._idPhotoMake(img, b.x, b.y, b.s, needSkin) || null;
+  } catch (e) { return null; } finally { if (url) { try { URL.revokeObjectURL(url); } catch (_) {} } }
 };
 window.openIdPhotoCrop = function () {
   const file = window._idScanFile; if (!file) { toast(t('Scan the ID first', 'امسح الهوية أولًا'), 'error'); return; }
@@ -17226,8 +17290,8 @@ window.openIdPhotoCrop = function () {
   const cv = document.getElementById('idp-cv'), ctx2 = cv.getContext('2d'), img = new Image(), url = URL.createObjectURL(file);
   img.onload = () => {
     const W = Math.min(520, img.width), k = W / img.width, H = Math.round(img.height * k); cv.width = W; cv.height = H;
-    const tall = img.height / img.width > 1.2;   // two cards stacked in one picture → the front card is the top half
-    let sz = Math.round(W * (tall ? 0.20 : 0.19)), bx = Math.round(W * (tall ? 0.72 : 0.69)), by = Math.round(H * (tall ? 0.135 : 0.35));
+    const _gb = window._idPhotoStart || window._idPhotoBox(img.width, img.height);   // where the automatic photo was taken (else the card layout)
+    let sz = Math.max(20, Math.round(_gb.s * k)), bx = Math.round(_gb.x * k), by = Math.round(_gb.y * k);
     const sizeEl = document.getElementById('idp-size'); sizeEl.max = String(Math.min(W, H)); sizeEl.value = String(sz);
     const draw = () => { ctx2.clearRect(0, 0, W, H); ctx2.drawImage(img, 0, 0, W, H); ctx2.lineWidth = 3; ctx2.strokeStyle = '#22c55e'; ctx2.strokeRect(bx, by, sz, sz); };
     draw();
@@ -17239,13 +17303,8 @@ window.openIdPhotoCrop = function () {
     document.getElementById('idp-ok').onclick = () => {
       // crop from the ORIGINAL pixels (not the shrunk preview), then shrink to a tiny square
       const sx = bx / k, sy = by / k, ss = sz / k;
-      let dim = 96, q = 0.6, out = '';
-      for (let tries = 0; tries < 4; tries++) {
-        const oc = document.createElement('canvas'); oc.width = oc.height = dim; oc.getContext('2d').drawImage(img, sx, sy, ss, ss, 0, 0, dim, dim);
-        out = oc.toDataURL('image/webp', q); if (out.indexOf('data:image/webp') !== 0) out = oc.toDataURL('image/jpeg', q);
-        if (out.length <= 9000) break; q = Math.max(0.35, q - 0.1); if (tries === 1) dim = 80;
-      }
-      if (!/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(out) || out.length > 12000) { toast(t('Could not make a small photo — nothing was saved', 'تعذّر عمل صورة صغيرة — لم يُحفظ شيء'), 'error'); return; }
+      const out = window._idPhotoMake(img, sx, sy, ss);
+      if (!out) { toast(t('Could not make a small photo — nothing was saved', 'تعذّر عمل صورة صغيرة — لم يُحفظ شيء'), 'error'); return; }
       window._pendingPhoto = out; panel.remove(); URL.revokeObjectURL(url); window._idPhotoPreview();
       toast(t('Photo ready (' + (out.length / 1024).toFixed(1) + ' KB) — it is saved when you press Save on the member', 'الصورة جاهزة (' + (out.length / 1024).toFixed(1) + ' KB) — تُحفظ عند الضغط على حفظ العضو'), 'success');
     };
@@ -17253,6 +17312,38 @@ window.openIdPhotoCrop = function () {
   };
   img.onerror = () => { toast(t('Could not open the picture', 'تعذّر فتح الصورة'), 'error'); URL.revokeObjectURL(url); };
   img.src = url;
+};
+// v6.1158 — the Arabic name line is read a SECOND time on its own (cropped, enlarged, high-contrast, single-line mode): the first pass over the whole card often loses the word next to the label (Samar, Rayan…). Pure text clean-up here so it can be tested.
+window._cleanArabicNameLine = function (txt) {
+  let s = String(txt || '').replace(/[‎‏‪-‮]/g, '').replace(/\r?\n/g, ' ').trim();
+  s = s.replace(/^\S*[:：]\s*/, '');                 // the label "الإسم:" (OCR also gives "لإسم:")
+  s = s.replace(/\|\s*(?=[ل])/g, 'ا');      // a lone "|" before ل is the alif of "ال" cut off from its word
+  s = s.replace(/[^؀-ۿ\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return s;
+};
+window._refineArabicName = async function (T, file, data) {
+  let url = null;
+  try {
+    const lines = (data && data.lines || []).map(l => ({ t: String(l.text || '').trim(), b: l.bbox })).filter(l => l.b);
+    const ni = lines.findIndex(l => /\bname\s*[:\-]/i.test(l.t));
+    if (ni < 1) return null;
+    let cand = null;
+    for (let k = ni - 1; k >= Math.max(0, ni - 3); k--) { const ar = (lines[k].t.match(/[؀-ۿ]/g) || []).length; if (ar >= 4 && !/[A-Za-z]{3,}/.test(lines[k].t.replace(/[A-Za-z]{1,2}/g, ''))) { cand = lines[k]; break; } }
+    if (!cand) return null;
+    url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const h = Math.max(1, cand.b.y1 - cand.b.y0), pad = Math.round(h * 0.35);
+    const x0 = Math.max(0, cand.b.x0 - 20), x1 = Math.min(img.width, cand.b.x1 + 20), y0 = Math.max(0, cand.b.y0 - pad), y1 = Math.min(img.height, cand.b.y1 + pad);
+    const sc = Math.max(1, 90 / h);
+    const cv = document.createElement('canvas'); cv.width = Math.round((x1 - x0) * sc); cv.height = Math.round((y1 - y0) * sc);
+    const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, cv.width, cv.height);
+    const id = cx.getImageData(0, 0, cv.width, cv.height), d = id.data; let mn = 255, mx = 0;
+    for (let i = 0; i < d.length; i += 4) { const g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; d[i] = d[i + 1] = d[i + 2] = g; if (g < mn) mn = g; if (g > mx) mx = g; }
+    for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - mn) * 255 / Math.max(1, mx - mn))); d[i] = d[i + 1] = d[i + 2] = v > 150 ? 255 : v < 90 ? 0 : v; }
+    cx.putImageData(id, 0, 0);
+    const w = await T.createWorker('ara');
+    try { await w.setParameters({ tessedit_pageseg_mode: '7' }); const rr = await w.recognize(cv); return window._cleanArabicNameLine(rr.data.text); } finally { try { await w.terminate(); } catch (_) {} }
+  } catch (e) { return null; } finally { if (url) { try { URL.revokeObjectURL(url); } catch (_) {} } }
 };
 // Read a Qatar residency-permit photo and auto-fill the member form. Fills only
 // EMPTY fields (never overwrites something already typed) and reports what it
@@ -17270,7 +17361,12 @@ async function scanIdCard(file) {
       logger: m => { if (m.status === 'recognizing text') setStatus(`Reading the ID… ${Math.round((m.progress || 0) * 100)}%`); },
     });
     const f = parseQatarId(data && data.text || '');
-    window._idScanFile = file; { const _pb = document.getElementById('id-photo-btn'); if (_pb) _pb.style.display = ''; }   // v6.1153 — the photo step is offered after a scan
+    { const _w1 = (f.nameAr || '').split(/\s+/).filter(Boolean).length; setStatus('Checking the Arabic name…'); const _r = await window._refineArabicName(T, file, data); const _w2 = (_r || '').split(/\s+/).filter(Boolean).length; if (_r && _w2 >= 3 && _w2 >= _w1) f.nameAr = _r; }   // v6.1158 — second, closer read of the Arabic name line
+    window._idScanFile = file; window._idPhotoStart = null; { const _pb = document.getElementById('id-photo-btn'); if (_pb) { _pb.style.display = ''; _pb.textContent = '✂ ' + t('Adjust the photo', 'تعديل الصورة'); } }   // v6.1153 — the photo step is offered after a scan
+    if (f && (f.qid || f.nameEn || f.birthdate)) {   // v6.1157 — the picture of the face is taken by itself (nothing is overwritten: only when this member has no photo yet)
+      const _m0 = (state.members || []).find(x => x.id === window._editingMemberId), _has = window._pendingPhoto || (_m0 && _m0.photo && _m0.photo.d);
+      if (!_has) { const _ph = await window.autoIdPhoto(file); if (_ph) { window._pendingPhoto = _ph; window._idPhotoPreview(); toast(t('Photo taken from the ID — check it; it is saved when you press Save', 'تم أخذ الصورة من الهوية — تأكد منها؛ تُحفظ عند الضغط على حفظ'), 'success'); } }
+    }
     // Fill only empty fields
     const fill = (id, val) => {
       if (!val) return null;
@@ -17297,7 +17393,7 @@ async function scanIdCard(file) {
     if (filled.includes('birthdate')) { const _bd = document.getElementById('f-bdate'); if (_bd) _bd.dispatchEvent(new Event('input', { bubbles: true })); }   // a script-set value fires no event, so the Age box stayed empty
 
     if (filled.length) {
-      setStatus(`✓ Filled: ${filled.join(', ')}.${missed.length ? ' Couldn\'t read: ' + missed.join(', ') + '.' : ''}${skipped.length ? ' Kept your: ' + skipped.join(', ') + '.' : ''} Gender is not printed on the card — choose it yourself. Please verify.`, 'var(--green)');
+      setStatus(`✓ Filled: ${filled.join(', ')}.${missed.length ? ' Couldn\'t read: ' + missed.join(', ') + '.' : ''}${skipped.length ? ' Kept your: ' + skipped.join(', ') + '.' : ''} Gender is not printed on the card — choose it yourself.${f.nameEnCheck ? ' ⚠ A word of the English name could not be read — complete it.' : ''} Please verify.`, 'var(--green)');
       toast(`Scanned ID · filled ${filled.length} field${filled.length === 1 ? '' : 's'} — please verify`, 'success');
     } else {
       setStatus(`Couldn't read the fields clearly${missed.length ? ' (' + missed.join(', ') + ')' : ''}. Try a sharper, well-lit photo, or enter manually.`, 'var(--accent-2)');
