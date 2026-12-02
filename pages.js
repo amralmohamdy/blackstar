@@ -2014,7 +2014,11 @@ PAGES.members = (main) => {
       if (famBtn) famBtn.style.display = selected.size >= 2 ? '' : 'none';
       // "Freeze" is a single-member action — show it only when exactly one is selected.
       const frzBtn = $('#members-bulk-freeze');
-      if (frzBtn) frzBtn.style.display = selected.size === 1 ? '' : 'none';
+      // v6.1172 — a frozen member gets Unfreeze instead of Freeze
+      const frozenSel = selected.size === 1 && state.members.some(m => selected.has(m.id) && m.currentFreezeUntil && TODAY <= m.currentFreezeUntil);
+      if (frzBtn) frzBtn.style.display = selected.size === 1 && !frozenSel ? '' : 'none';
+      const unfBtn = $('#members-bulk-unfreeze');
+      if (unfBtn) unfBtn.style.display = frozenSel ? '' : 'none';
       // "Switch sport / coach" is also a single-member action (it splits one member's course).
       const swBtn = $('#members-bulk-switch');
       if (swBtn) swBtn.style.display = selected.size === 1 ? '' : 'none';
@@ -2128,8 +2132,9 @@ PAGES.members = (main) => {
       <div id="members-bulkbar" style="display:none;align-items:center;gap:10px;padding:10px 14px;margin-bottom:12px;background:rgba(91,141,239,.10);border:1px solid rgba(91,141,239,.30);border-radius:8px">
         <span style="font-size:16px">☑️</span>
         <div style="flex:1;font-size:13px;font-weight:600"><span id="members-bulk-count">0</span> ${t('selected','محدد')}</div>
-        ${isViewerRole() ? '' : `<button class="btn ghost sm" id="members-bulk-family" title="Group the selected members under one family/household">👨‍👩‍👧 ${t('Add to family','إضافة إلى عائلة')}</button>
         ${canManageFreeze() ? `<button class="btn ghost sm" id="members-bulk-freeze" title="Freeze the selected member (pause membership and shift expiry)">❄️ ${t('Freeze','تجميد')}</button>` : ''}
+        ${canManageFreeze() ? `<button class="btn primary sm" id="members-bulk-unfreeze" style="display:none" title="${t('End the freeze early', 'إنهاء هذا التجميد مبكراً')}">⏯ ${t('Unfreeze','إلغاء التجميد')}</button>` : ''}
+        ${isViewerRole() ? '' : `<button class="btn ghost sm" id="members-bulk-family" title="Group the selected members under one family/household">👨‍👩‍👧 ${t('Add to family','إضافة إلى عائلة')}</button>
         <button class="btn ghost sm" id="members-bulk-switch" title="Switch the selected member's sport / coach — splits the commission (old coach keeps the attended classes, new coach gets the rest)">🔀 ${t('Switch sport / coach','تبديل الرياضة / المدرب')}</button>
         <button class="btn ghost sm" id="members-bulk-export" title="Export the selected members to CSV">📥 ${t('Export selected','تصدير المحدد')}</button>
         <button class="btn ghost sm" id="members-bulk-archive" title="Archive (soft-delete) the selected members" style="color:var(--red)">🗑 ${t('Archive selected','أرشفة المحدد')}</button>`}
@@ -2362,6 +2367,12 @@ PAGES.members = (main) => {
     const list = state.members.filter(m => selected.has(m.id) && !m.deleted);
     if (list.length !== 1) { toast('Select exactly one member to freeze', 'error'); return; }
     freezeMember(list[0].id);   // opens the freeze dialog (date-range supported)
+  });
+  $('#members-bulk-unfreeze')?.addEventListener('click', () => {
+    const list = state.members.filter(m => selected.has(m.id) && !m.deleted);
+    if (list.length !== 1) return;
+    unfreezeMember(list[0].id);
+    refresh();
   });
   // v6.499: Switch sport / coach from the selection toolbar — reuses the SAME switchSport flow the
   // member card uses, so the commission split (old coach keeps the attended classes at their share,
@@ -12327,8 +12338,7 @@ PAGES.swimgroups = (main) => {
   const swimmerById = new Map(swimmers.map(m => [m.id, m]));
   const groups = state.swimGroups.filter(g => _grpSportOf(g) === SWIM).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const sportsSum = groupSportsSummary();
-  { const mx = (state.members || []).filter(memberHasMixedNow); sportsSum.push({ sport: MIXED, total: mx.length, noGroup: mx.filter(m => !memberMixedGroups(m).length).length }); }   // v6.1099 — the Mixed students get their own tab beside the sports
-  if (SWIM === MIXED) return _grpRenderMixed(main, sportsSum);
+  // v6.1174 — no Mixed tab: Mixed members are added as guests from each sport's tab
   if (!sportsSum.some(x => x.sport === SWIM)) sportsSum.unshift({ sport: SWIM, total: 0, noGroup: 0 });
 
   // Which swimmers are already in a group?
@@ -20875,15 +20885,25 @@ function monthRecExpenses(ym) {
   return { total: r2(total), citadel: r2(citadel), bankComm: r2(bankComm) };
 }
 // v6.968.0 — the Due box of the month reconciliation holds ALL months' unpaid invoices (not only the ones billed this month); settings.monthRecDueAll = false brings back the "billed this month" figure
-function monthRecDueAllOn() { try { if (typeof window !== 'undefined' && window.__monthRecDueMonthOnly === true) return false; } catch (_) {} return !(state && state.settings && state.settings.monthRecDueAll === false); }
+function monthRecDueAllOn() { try { if (typeof window !== 'undefined' && window.__monthRecDueMonthOnly === true) return false; } catch (_) {} return !!(state && state.settings && state.settings.monthRecDueAll === true); }
 // v6.983.0 — settings.monthRecTiming === false switches the early / advance adjustment off; the test harness sets __monthRecTimingOff
 function monthRecTimingOn() { try { if (typeof window !== 'undefined' && window.__monthRecTimingOff === true) return false; } catch (_) {} return !(state && state.settings && state.settings.monthRecTiming === false); }
-function monthRecCompute(ym, bankOverride) {
+// v6.1173 — the screen works per month; a past month's cash is typed by hand
+function monthRecIsPast(ym) { return ym < TODAY.slice(0, 7); }
+function monthRecSelected() { const cur = TODAY.slice(0, 7); return (typeof window !== 'undefined' && window._mrMonth && window._mrMonth <= cur) ? window._mrMonth : cur; }
+function monthRecStoredCash(ym) {
+  const v = state.settings && state.settings.monthRecCash && state.settings.monthRecCash[ym];
+  if (v != null && v !== '') return Number(v);
+  const c = ((state.settings && state.settings.monthRecCheckpoints) || []).filter(x => x.ym === ym && x.cash != null).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  return c ? Number(c.cash) : null;
+}
+function monthRecCompute(ym, bankOverride, cashOverride) {
   const F = financeAgg([ym]), D = (typeof cashDrawerNow === 'function') ? cashDrawerNow() : null, r2 = x => Math.round(x * 100) / 100;
   const stored = state.settings && state.settings.monthRecBank && state.settings.monthRecBank[ym];
   const bank = bankOverride != null ? bankOverride : (stored != null && stored !== '' ? Number(stored) : null);
   const X = monthRecExpenses(ym);
-  const cash = D ? D.expected : null, revenue = r2(F.revenue), due = r2(F.due), expenses = X.total;
+  const past = monthRecIsPast(ym);
+  const cash = past ? (cashOverride != null ? cashOverride : monthRecStoredCash(ym)) : (D ? D.expected : null), revenue = r2(F.revenue), due = r2(F.due), expenses = X.total;
   // v6.768 — THIS month's due split: members (the Due Payment list) vs walk-in rentals / hall / products (not on that list)
   let dueMem = 0, dueOth = 0; const othRows = [];
   for (const i of (state.invoices || [])) {
@@ -20909,14 +20929,19 @@ function monthRecCompute(ym, bankOverride) {
   let early = 0, advance = 0;
   if (monthRecTimingOn()) { for (const x of paymentsBeforeForBillMonths([ym], ym + '-01')) early += x.amt; for (const x of paymentsAdvanceInMonth(ym)) advance += x.amt; }
   early = r2(early); advance = r2(advance);
-  const revenueAdj = r2(revenue - early + advance);
+  // received after a past month ended: not in that month's bank
+  let late = 0;
+  if (past && monthRecTimingOn()) for (const x of _paymentsByRevenueMonth(d => d.slice(0, 7) > ym, b => b === ym)) late += x.amt;
+  late = r2(late);
+  const dueOlder = r2(Object.keys(byMonth).filter(k => k < ym).reduce((x, k) => x + byMonth[k], 0));
+  const revenueAdj = r2(revenue - early + advance - late);
   const have = cash != null && bank != null && isFinite(bank);
   const total = r2((cash || 0) + dueUsed + expenses + (have ? bank : 0)), diff = r2(revenueAdj - total);
   const bankExpected = cash != null ? r2(revenueAdj - cash - dueUsed - expenses) : null;   // v6.893 — what the bank SHOULD hold for the four boxes to equal revenue
-  return { ym, revenue, early, advance, revenueAdj, bankExpected, cash, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
+  return { ym, past, late, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
 }
 window._mrDueDetail = function () {
-  const ym = TODAY.slice(0, 7), R = monthRecCompute(ym), money = n => fmt(Math.round(n * 100) / 100), all = R.dueAllMode;
+  const ym = monthRecSelected(), R = monthRecCompute(ym), money = n => fmt(Math.round(n * 100) / 100), all = R.dueAllMode;
   const oth = R.dueOthRows.length ? '<table style="width:100%;font-size:12.5px;margin-top:6px"><thead><tr><th style="text-align:left">' + t('Customer', 'العميل') + '</th><th style="text-align:left">' + t('Invoice', 'الفاتورة') + '</th><th style="text-align:left">' + t('Category', 'الفئة') + '</th><th class="text-right">' + t('Due', 'المستحق') + '</th></tr></thead><tbody>' +
     R.dueOthRows.map(r => '<tr><td>' + escapeHtml(r.who) + '</td><td class="font-mono" style="font-size:11px">' + escapeHtml(r.ref) + '</td><td>' + escapeHtml(r.cat) + '</td><td class="text-right num" style="color:var(--red);font-weight:700">' + money(r.due) + '</td></tr>').join('') + '</tbody></table>' : '<div class="text-mute" style="margin-top:6px">' + t('None.', 'لا يوجد.') + '</div>';
   const months = Object.keys(R.dueByMonth || {}).sort().reverse();
@@ -20931,8 +20956,9 @@ window._mrDueDetail = function () {
   });
 };
 window._mrShow = function () {
-  const v = String((document.getElementById('mr-bank') || {}).value || '').trim(), ym = TODAY.slice(0, 7);
-  const R = monthRecCompute(ym, v === '' ? null : parseFloat(v));
+  const v = String((document.getElementById('mr-bank') || {}).value || '').trim(), ym = monthRecSelected();
+  const cv = String((document.getElementById('mr-cash') || {}).value || '').trim();
+  const R = monthRecCompute(ym, v === '' ? null : parseFloat(v), cv === '' ? null : parseFloat(cv));
   const set = (id, html, color) => { const el = document.getElementById(id); if (el) { el.innerHTML = html; if (color) el.style.color = color; } };
   set('mr-total', R.have ? fmt(R.total) : '—');
   set('mr-diff', R.have ? (R.match ? '✓ ' + t('Matched', 'متطابق') : (R.diff > 0 ? '▲ ' : '▼ ') + fmt(Math.abs(R.diff))) : '—', R.have ? (R.match ? '#fff' : '#fff') : '#fff');
@@ -20941,16 +20967,18 @@ window._mrShow = function () {
 };
 window._mrReconcile = function (checkpoint) {
   if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
-  const raw = String((document.getElementById('mr-bank') || {}).value || '').trim(), ym = TODAY.slice(0, 7);
+  const raw = String((document.getElementById('mr-bank') || {}).value || '').trim(), ym = monthRecSelected();
   if (raw === '' || !isFinite(parseFloat(raw))) { toast(t('Type the cash in bank first', 'اكتب الرصيد البنكي أولاً'), 'error'); return; }
   const bank = Math.round(parseFloat(raw) * 100) / 100;
   if (!state.settings) state.settings = {};
   if (!state.settings.monthRecBank) state.settings.monthRecBank = {};
   state.settings.monthRecBank[ym] = bank;
+  const rawCash = String((document.getElementById('mr-cash') || {}).value || '').trim();
+  if (monthRecIsPast(ym) && rawCash !== '' && isFinite(parseFloat(rawCash))) { if (!state.settings.monthRecCash) state.settings.monthRecCash = {}; state.settings.monthRecCash[ym] = Math.round(parseFloat(rawCash) * 100) / 100; }
   if (typeof audit === 'function') audit('month.reconcile', 'month:' + ym, 'Month reconciliation ' + ym + ': bank ' + fmt(bank) + ' QAR');
   save();
   const R = monthRecCompute(ym);
-  if (R.cash == null) { toast(t('Record a cash count first (Cash in Hand)', 'سجّل جرد النقد أولاً (النقد في الصندوق)'), 'error'); render(); return; }
+  if (R.cash == null) { toast(R.past ? t('Type the cash in hand of that month', 'اكتب النقد في الصندوق لذلك الشهر') : t('Record a cash count first (Cash in Hand)', 'سجّل جرد النقد أولاً (النقد في الصندوق)'), 'error'); render(); return; }
   if (checkpoint === true) {   // v6.728 — keep a dated record of these figures
     if (!Array.isArray(state.settings.monthRecCheckpoints)) state.settings.monthRecCheckpoints = [];
     state.settings.monthRecCheckpoints.push({ id: Date.now(), ym, at: new Date().toISOString(), by: (typeof currentUserName === 'function') ? currentUserName() : '', cash: R.cash, due: R.due, expenses: R.expenses, citadel: R.citadel, bank: R.bank, total: R.total, revenue: R.revenue, diff: R.diff, match: R.match });
@@ -20977,6 +21005,54 @@ window._mrDeleteCheckpoint = function (id) {
   if (!confirm(t('Delete this checkpoint (' + fmtMonth(c.ym) + ', ' + fmt(c.revenue) + ' revenue)?', 'حذف نقطة التحقق هذه (' + fmtMonth(c.ym) + ')؟'))) return;
   state.settings.monthRecCheckpoints = list.filter(x => x.id !== id);
   if (typeof audit === 'function') audit('month.checkpoint.delete', 'month:' + c.ym, 'Deleted reconciliation checkpoint ' + c.ym + ' (' + c.at + ')');
+  save(); render();
+};
+// v6.1173 — correct the typed values of a saved checkpoint
+window._mrApplyCheckpointEdit = function (id, cash, bank) {
+  if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return false; }
+  const c = ((state.settings && state.settings.monthRecCheckpoints) || []).find(x => x.id === id);
+  if (!c || !isFinite(cash) || !isFinite(bank)) { toast(t('Type both numbers', 'اكتب الرقمين'), 'error'); return false; }
+  const r2 = x => Math.round(x * 100) / 100, target = r2(Number(c.total) + Number(c.diff)), was = { cash: c.cash, bank: c.bank };
+  c.cash = r2(cash); c.bank = r2(bank); c.total = r2(c.cash + Number(c.due) + Number(c.expenses) + c.bank);
+  c.diff = r2(target - c.total); c.match = Math.abs(c.diff) < 1;
+  c.editedAt = new Date().toISOString(); c.editedBy = (typeof currentUserName === 'function') ? currentUserName() : '';
+  if (typeof audit === 'function') audit('month.checkpoint.edit', 'month:' + c.ym, 'Edited checkpoint ' + c.ym + ': cash ' + was.cash + ' → ' + c.cash + ', bank ' + was.bank + ' → ' + c.bank);
+  save(); return true;
+};
+window._mrEditCheckpoint = function (id) {
+  const c = ((state.settings && state.settings.monthRecCheckpoints) || []).find(x => x.id === id); if (!c) return;
+  const field = (fid, label, val) => '<div class="field"><label>' + label + '</label><input id="' + fid + '" type="number" step="0.01" value="' + val + '" /></div>';
+  showModal({
+    title: '✏️ ' + t('Edit checkpoint', 'تعديل نقطة التحقق') + ' · ' + fmtMonth(c.ym),
+    body: field('mr-edit-cash', t('Cash in hand', 'النقد في الصندوق'), c.cash) + field('mr-edit-bank', t('Cash in bank', 'الرصيد البنكي'), c.bank),
+    actions: [{ label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal },
+      { label: t('Save', 'حفظ'), class: 'btn primary', onclick: () => { if (window._mrApplyCheckpointEdit(id, parseFloat(document.getElementById('mr-edit-cash').value), parseFloat(document.getElementById('mr-edit-bank').value))) { closeModal(); render(); } } }],
+  });
+};
+// v6.1173 — settle a month that does not match: figures stay, the reason is recorded
+window._mrSettle = function () {
+  if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
+  const ym = monthRecSelected();
+  const raw = String((document.getElementById('mr-bank') || {}).value || '').trim(), cv = String((document.getElementById('mr-cash') || {}).value || '').trim();
+  const R = monthRecCompute(ym, raw === '' ? null : parseFloat(raw), cv === '' ? null : parseFloat(cv));
+  if (!R.have) { toast(t('Type cash in hand and cash in bank first', 'اكتب النقد والرصيد البنكي أولاً'), 'error'); return; }
+  const note = String(prompt(t('Reason for the difference of ', 'سبب الفرق ') + fmt(Math.abs(R.diff)) + ' QAR') || '').trim();
+  if (!note) return;
+  if (!state.settings) state.settings = {};
+  if (!state.settings.monthRecSettled) state.settings.monthRecSettled = {};
+  if (!state.settings.monthRecBank) state.settings.monthRecBank = {};
+  state.settings.monthRecBank[ym] = R.bank;
+  if (R.past) { if (!state.settings.monthRecCash) state.settings.monthRecCash = {}; state.settings.monthRecCash[ym] = R.cash; }
+  state.settings.monthRecSettled[ym] = { at: new Date().toISOString(), by: (typeof currentUserName === 'function') ? currentUserName() : '', note, cash: R.cash, bank: R.bank, diff: R.diff };
+  if (typeof audit === 'function') audit('month.settle', 'month:' + ym, 'Settled ' + ym + ' with difference ' + fmt(R.diff) + ' — ' + note);
+  save(); render();
+};
+window._mrUnsettle = function () {
+  if (currentRole() !== 'admin') return;
+  const ym = monthRecSelected(), all = state.settings && state.settings.monthRecSettled;
+  if (!all || !all[ym] || !confirm(t('Re-open this month?', 'إعادة فتح الشهر؟'))) return;
+  delete all[ym];
+  if (typeof audit === 'function') audit('month.unsettle', 'month:' + ym, 'Re-opened ' + ym);
   save(); render();
 };
 // the saved checkpoints — the SAME four coloured boxes + result band, smaller, newest first
@@ -21007,7 +21083,7 @@ function monthRecCheckpointsHtml() {
       return '<div class="card" data-mr-id="' + c.id + '" style="padding:14px;margin-bottom:12px">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:' + (isOpen ? '10' : '0') + 'px;flex-wrap:wrap;cursor:pointer" onclick="_mrToggle(' + c.id + ')"><div style="font-weight:700"><span id="mr-chev-' + c.id + '" style="display:inline-block;width:16px">' + (isOpen ? '▾' : '▸') + '</span>' + fmtMonth(c.ym) + ' <span class="text-mute" style="font-weight:500;font-size:12px">· ' + when(c) + (c.by ? ' · ' + escapeHtml(c.by) : '') + '</span>' +
           '<span id="mr-sum-' + c.id + '" class="text-mute" style="font-weight:600;font-size:12px;margin-inline-start:10px;' + (isOpen ? 'display:none' : '') + '">' + t('Revenue', 'الإيراد') + ' ' + money(c.revenue) + ' · ' + (c.match ? '✓ ' + t('Matched', 'متطابق') : (c.diff > 0 ? '▲ ' : '▼ ') + money(Math.abs(c.diff))) + '</span></div>' +
-        (currentRole() === 'admin' ? '<button class="btn ghost sm" onclick="event.stopPropagation();_mrDeleteCheckpoint(' + c.id + ')" title="' + t('Delete', 'حذف') + '">🗑</button>' : '') + '</div>' +
+        (currentRole() === 'admin' ? '<span><button class="btn ghost sm" onclick="event.stopPropagation();_mrEditCheckpoint(' + c.id + ')" title="' + t('Edit', 'تعديل') + '">✏️</button> <button class="btn ghost sm" onclick="event.stopPropagation();_mrDeleteCheckpoint(' + c.id + ')" title="' + t('Delete', 'حذف') + '">🗑</button></span>' : '') + '</div>' +
         '<div id="mr-body-' + c.id + '" style="' + (isOpen ? '' : 'display:none') + '">' +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:10px">' +
           mini('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), c.cash) +
@@ -21021,12 +21097,15 @@ function monthRecCheckpointsHtml() {
     }).join('');
 }
 PAGES.monthrec = (main) => {
-  const ym = TODAY.slice(0, 7);
+  const ym = monthRecSelected(), cur = TODAY.slice(0, 7);
   if (currentRole() !== 'admin') {
     main.innerHTML = '<div class="topbar"><div><h1>🧾 ' + t('Month Reconciliation', 'تسوية الشهر') + '</h1></div></div><div class="card"><div class="text-mute" style="font-size:13px">' + t('Admins only.', 'للمسؤولين فقط.') + '</div></div>';
     return;
   }
   const R = monthRecCompute(ym), money = n => fmt(Math.round(n * 100) / 100);
+  const months = []; for (let m = cur; m >= '2026-06'; m = _salPrevMonth(m)) months.push(m);
+  const settled = state.settings && state.settings.monthRecSettled && state.settings.monthRecSettled[ym];
+  const inp = (id, val) => '<input id="' + id + '" type="number" step="0.01" inputmode="decimal" value="' + (val != null ? val : '') + '" oninput="_mrShow()" onclick="event.stopPropagation()" placeholder="0.00" style="width:100%;font-size:26px;font-weight:800;padding:6px 10px;border:2px solid rgba(255,255,255,.55);border-radius:10px;background:rgba(255,255,255,.16);color:#fff;outline:none" />';
   // one colourful box; `link` makes the whole box open its source screen
   const box = (grad, icon, label, valueHtml, note, link) =>
     '<div' + (link ? ' onclick="' + (/^js:/.test(link) ? link.slice(3) : 'navigate(\'' + link + '\')') + '" style="cursor:pointer;' : ' style="') + 'background:' + grad + ';color:#fff;border-radius:16px;padding:18px 20px;min-height:150px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 18px rgba(0,0,0,.18)">' +
@@ -21037,18 +21116,22 @@ PAGES.monthrec = (main) => {
   const bandBg = !R.have ? 'linear-gradient(135deg,#64748b,#475569)' : (R.match ? 'linear-gradient(135deg,#16a34a,#15803d)' : 'linear-gradient(135deg,#dc2626,#b91c1c)');
   main.innerHTML =
     '<div class="topbar"><div><h1>🧾 ' + t('Month Reconciliation', 'تسوية الشهر') + '</h1><div class="subtitle">' + fmtMonth(ym) + ' · ' + t('does every riyal add up?', 'هل تتطابق كل الأرقام؟') + '</div></div>' +
-      '<div class="topbar-actions"><button class="btn ghost" onclick="_mrReconcile(true)" title="' + t('Save these figures as a dated checkpoint', 'احفظ هذه الأرقام كنقطة تحقق مؤرخة') + '">💾 ' + t('Save checkpoint', 'حفظ نقطة تحقق') + '</button><button class="btn primary" onclick="_mrReconcile()">⚖️ ' + t('Reconcile', 'تسوية') + '</button></div></div>' +
+      '<div class="topbar-actions"><select id="mr-month" class="btn ghost" onchange="window._mrMonth=this.value;render()">' + months.map(m => '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>' + fmtMonth(m) + '</option>').join('') + '</select>' +
+      (settled ? '<button class="btn ghost" onclick="_mrUnsettle()">🔓 ' + t('Re-open', 'إعادة فتح') + '</button>' : '<button class="btn ghost" onclick="_mrSettle()" title="' + t('Close the month with a written reason for the difference', 'إقفال الشهر مع كتابة سبب الفرق') + '">🤝 ' + t('Settle', 'تسوية الفرق') + '</button>') +
+      '<button class="btn ghost" onclick="_mrReconcile(true)" title="' + t('Save these figures as a dated checkpoint', 'احفظ هذه الأرقام كنقطة تحقق مؤرخة') + '">💾 ' + t('Save checkpoint', 'حفظ نقطة تحقق') + '</button><button class="btn primary" onclick="_mrReconcile()">⚖️ ' + t('Reconcile', 'تسوية') + '</button></div></div>' +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px">' +
-      box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), R.cash == null ? '—' : money(R.cash) + ' <span style="font-size:13px;font-weight:600">QAR</span>', R.cash == null ? t('no cash count yet — tap to record one', 'لا يوجد جرد بعد — اضغط لتسجيله') : t('live drawer: last count + cash since · tap to open', 'الصندوق الحالي: آخر جرد + النقد منذ ذلك · اضغط للفتح'), 'cashinhand') +
-      box('linear-gradient(135deg,#f59e0b,#c2410c)', '📋', R.dueAllMode ? t('Due · all months', 'المستحق · كل الأشهر') : t('Due this month', 'المستحق هذا الشهر'), money(R.due) + ' <span style="font-size:13px;font-weight:600">QAR</span>', (R.dueAllMode ? t('every unpaid invoice, all months', 'كل الفواتير غير المدفوعة، كل الأشهر') + ' · ' + t('this month', 'هذا الشهر') + ' ' + money(R.dueMonth) + ' + ' + t('older', 'الأقدم') + ' ' + money(Math.max(0, R.dueAll - R.dueMonth)) : t('billed THIS month, not yet collected', 'مفوتر هذا الشهر ولم يُحصّل بعد')) + ' · ' + t('members', 'أعضاء') + ' ' + money(R.dueMem) + (R.dueOth > 0.5 ? ' + ' + t('rentals / others', 'إيجارات / أخرى') + ' ' + money(R.dueOth) : '') + ' · ' + t('tap for the list', 'اضغط للقائمة'), 'js:_mrDueDetail()') +
+      (R.past ? box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), inp('mr-cash', R.cash), t('end of that month — type or correct it', 'آخر ذلك الشهر — اكتبه أو عدّله')) :
+        box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), R.cash == null ? '—' : money(R.cash) + ' <span style="font-size:13px;font-weight:600">QAR</span>', R.cash == null ? t('no cash count yet — tap to record one', 'لا يوجد جرد بعد — اضغط لتسجيله') : t('live drawer: last count + cash since · tap to open', 'الصندوق الحالي: آخر جرد + النقد منذ ذلك · اضغط للفتح'), 'cashinhand')) +
+      box('linear-gradient(135deg,#f59e0b,#c2410c)', '📋', R.dueAllMode ? t('Due · all months', 'المستحق · كل الأشهر') : t('Due this month', 'المستحق هذا الشهر'), money(R.due) + ' <span style="font-size:13px;font-weight:600">QAR</span>', (R.dueAllMode ? t('every unpaid invoice, all months', 'كل الفواتير غير المدفوعة، كل الأشهر') + ' · ' + t('this month', 'هذا الشهر') + ' ' + money(R.dueMonth) + ' + ' + t('older', 'الأقدم') + ' ' + money(Math.max(0, R.dueAll - R.dueMonth)) : t('billed THIS month, not yet collected', 'مفوتر هذا الشهر ولم يُحصّل بعد')) + (!R.dueAllMode && R.dueOlder > 0.5 ? ' · ' + t('older unpaid (not counted)', 'أقدم غير مدفوع (غير محتسب)') + ' ' + money(R.dueOlder) : '') + ' · ' + t('members', 'أعضاء') + ' ' + money(R.dueMem) + (R.dueOth > 0.5 ? ' + ' + t('rentals / others', 'إيجارات / أخرى') + ' ' + money(R.dueOth) : '') + ' · ' + t('tap for the list', 'اضغط للقائمة'), 'js:_mrDueDetail()') +
       box('linear-gradient(135deg,#ef4444,#9f1239)', '💸', t('Expenses', 'المصروفات'), money(R.expenses) + ' <span style="font-size:13px;font-weight:600">QAR</span>', t('all expenses + bank commission + salary payments', 'كل المصروفات + عمولة البنك + دفعات الرواتب') + (R.citadel ? ' · ' + t('Citadel share', 'حصة سيتاديل') + ' ' + money(R.citadel) + ' ' + t('not counted', 'غير محتسبة') : '') + ' · ' + t('tap to open', 'اضغط للفتح'), 'expenses') +
-      box('linear-gradient(135deg,#3b82f6,#4338ca)', '🏦', t('Cash in bank', 'الرصيد البنكي'), '<input id="mr-bank" type="number" step="0.01" min="0" inputmode="decimal" value="' + (R.bank != null ? R.bank : '') + '" oninput="_mrShow()" onclick="event.stopPropagation()" placeholder="0.00" style="width:100%;font-size:26px;font-weight:800;padding:6px 10px;border:2px solid rgba(255,255,255,.55);border-radius:10px;background:rgba(255,255,255,.16);color:#fff;outline:none" />', t('type the bank balance by hand', 'اكتب رصيد البنك يدوياً') + (R.bankExpected != null ? '<div style="margin-top:6px;font-weight:700;font-size:12px;cursor:pointer" onclick="event.stopPropagation();var e=document.getElementById(\'mr-bank\');e.value=' + R.bankExpected + ';_mrShow()" title="' + t('Tap to use this number', 'اضغط لاستخدام هذا الرقم') + '">🎯 ' + t('Expected in bank', 'المتوقع في البنك') + ': ' + money(R.bankExpected) + ' QAR</div>' : '')) +
+      box('linear-gradient(135deg,#3b82f6,#4338ca)', '🏦', t('Cash in bank', 'الرصيد البنكي'), inp('mr-bank', R.bank), t('type the bank balance by hand', 'اكتب رصيد البنك يدوياً') + (R.bankExpected != null ? '<div style="margin-top:6px;font-weight:700;font-size:12px;cursor:pointer" onclick="event.stopPropagation();var e=document.getElementById(\'mr-bank\');e.value=' + R.bankExpected + ';_mrShow()" title="' + t('Tap to use this number', 'اضغط لاستخدام هذا الرقم') + '">🎯 ' + t('Expected in bank', 'المتوقع في البنك') + ': ' + money(R.bankExpected) + ' QAR</div>' : '')) +
     '</div>' +
     '<div id="mr-band" style="background:' + bandBg + ';color:#fff;border-radius:16px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.18)">' +
       '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Sum of the four boxes', 'مجموع الصناديق الأربعة') + '</div><div id="mr-total" style="font-size:26px;font-weight:800">' + (R.have ? money(R.total) : '—') + '</div></div>' +
-      '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Total revenue', 'إجمالي الإيراد') + ' · ' + fmtMonth(ym) + '</div><div style="font-size:26px;font-weight:800">' + money(R.revenue) + '</div>' + ((R.early || R.advance) ? '<div style="font-size:11px;opacity:.92;line-height:1.5;margin-top:4px">' + (R.early ? '− ' + money(R.early) + ' ' + t('received in earlier months', 'استُلمت في أشهر سابقة') : '') + (R.early && R.advance ? ' · ' : '') + (R.advance ? '+ ' + money(R.advance) + ' ' + t('received now for later months', 'استُلمت الآن عن أشهر لاحقة') : '') + ' = <b>' + money(R.revenueAdj) + '</b> ' + t('to account for', 'المطلوب تغطيته') + '</div>' : '') + '</div>' +
+      '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Total revenue', 'إجمالي الإيراد') + ' · ' + fmtMonth(ym) + '</div><div style="font-size:26px;font-weight:800">' + money(R.revenue) + '</div>' + ((R.early || R.advance || R.late) ? '<div style="font-size:11px;opacity:.92;line-height:1.5;margin-top:4px">' + (R.early ? '− ' + money(R.early) + ' ' + t('received in earlier months', 'استُلمت في أشهر سابقة') : '') + (R.early && R.advance ? ' · ' : '') + (R.advance ? '+ ' + money(R.advance) + ' ' + t('received now for later months', 'استُلمت الآن عن أشهر لاحقة') : '') + (R.late ? ' · − ' + money(R.late) + ' ' + t('received after the month', 'استُلمت بعد الشهر') : '') + ' = <b>' + money(R.revenueAdj) + '</b> ' + t('to account for', 'المطلوب تغطيته') + '</div>' : '') + '</div>' +
       '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Difference', 'الفرق') + '</div><div id="mr-diff" style="font-size:26px;font-weight:800">' + (R.have ? (R.match ? '✓ ' + t('Matched', 'متطابق') : (R.diff > 0 ? '▲ ' : '▼ ') + money(Math.abs(R.diff))) : '—') + '</div></div>' +
     '</div>' +
+    (settled ? '<div class="card" style="margin-top:12px;padding:12px 16px;border-inline-start:4px solid #16a34a">🤝 <b>' + t('Settled', 'تمت تسوية الفرق') + '</b> · ' + fmtDate(settled.at.slice(0, 10)) + (settled.by ? ' · ' + escapeHtml(settled.by) : '') + ' · ' + t('difference', 'الفرق') + ' ' + money(settled.diff) + ' — ' + escapeHtml(settled.note) + '</div>' : '') +
     '<div class="text-mute" style="font-size:11px;line-height:1.6;margin-top:12px">' + t('Cash in hand + Due + Expenses + Cash in bank = Total revenue. Revenue and due are the Dashboard figures. Money received in an earlier month for this month’s packages is taken off, and money received this month for later months is added, so the bank figure is never mixed with another month. A gap of less than 1 QAR counts as matched.', 'النقد في الصندوق + المستحق + المصروفات + الرصيد البنكي = إجمالي الإيراد. الإيراد والمستحق هما أرقام لوحة التحكم. الفلوس المستلمة في شهر سابق عن باقات هذا الشهر تُخصم، والمستلمة هذا الشهر عن أشهر لاحقة تُضاف، فلا يختلط رقم البنك بشهر آخر. فرق أقل من ريال يُعدّ متطابقاً.') + '</div>' +
     monthRecCheckpointsHtml();
 };
@@ -32955,20 +33038,10 @@ PAGES.expiring = (main) => {
   const coachesInList = [...new Set(allEntries.map(({m}) => m.coachId).filter(Boolean))];
   // v6.608 — total renewal VALUE per bucket (sum each member's current membership price). Shown on
   // every summary box so the desk sees the money at stake, not just the head-count.
+  const _hm = v => (typeof hmOn === 'function' && hmOn()) ? '•••' : fmt(v);   // v6.1173 — Hidden mode
   const _rv = m => (typeof memberRenewalValue === 'function' ? (Number(memberRenewalValue(m)) || 0) : 0);
   const _sumVal = arr => arr.reduce((s, x) => s + _rv(x.m), 0);
   const valExpired = _sumVal(expired), valSoon = _sumVal(expiringSoon), valWeek = _sumVal(week), valUpcoming = _sumVal(upcoming), valCompleted = _sumVal(completed), valEnding = _sumVal(endingSoon);
-  // v6.631 — total OUTSTANDING DUE across all members, using the SAME member-netted basis as the Due
-  // Payment screen (memberOutstanding + non-membership invoice balances, sub-QAR residuals ignored) so
-  // the box matches that page exactly. The box links to the Due Payment screen.
-  let totalDueAll = 0;
-  for (const _dm of (state.members || [])) {
-    if (_dm.deleted) continue;
-    const _nonMemb = (state.invoices || []).filter(i => !i.deleted && i.customerId === _dm.id && !i.switchCredit && (i.category || 'Membership') !== 'Membership').reduce((s, i) => s + invoiceBalance(i), 0);
-    const _d = Math.round(((typeof memberOutstanding === 'function' ? memberOutstanding(_dm.id) : 0) + _nonMemb) * 100) / 100;
-    if (_d >= 0.5) totalDueAll += _d;
-  }
-
   function matchFilter({ m, days }) {
     // "Recently expired" bucket: only expired within the last N days.
     if (filter.bucket === 'recent' && !(days < 0 && days >= -recentDays)) return false;
@@ -33090,7 +33163,7 @@ PAGES.expiring = (main) => {
         <td class="text-right">${(() => {
           const due = memberOutstanding(m.id);
           const editable = currentRole() === 'admin' || currentRole() === 'receptionist';
-          if (due > 0.001) return `<button class="btn ghost sm" ${editable ? `onclick="event.stopPropagation();moneyPanel(${m.id})"` : 'onclick="event.stopPropagation()"'} title="${editable ? 'Click to record a payment / edit pricing' : 'Outstanding balance'}" style="background:rgba(242,163,60,.15);border:1px solid var(--accent-2);color:var(--accent-2);font-weight:700;padding:4px 10px">⚠ ${fmt(due)}</button>`;
+          if (due > 0.001) return `<button class="btn ghost sm" ${editable ? `onclick="event.stopPropagation();moneyPanel(${m.id})"` : 'onclick="event.stopPropagation()"'} title="${editable ? 'Click to record a payment / edit pricing' : 'Outstanding balance'}" style="background:rgba(242,163,60,.15);border:1px solid var(--accent-2);color:var(--accent-2);font-weight:700;padding:4px 10px">⚠ ${_hm(due)}</button>`;
           return '<span style="color:var(--green);font-weight:600">✓</span>';
         })()}</td>
         <td class="text-right" style="white-space:nowrap">
@@ -33127,7 +33200,7 @@ PAGES.expiring = (main) => {
             <span class="exp-chevron" style="display:inline-block;transition:transform .15s;transform:rotate(${isCollapsed ? '-90' : '0'}deg);color:${color};font-size:13px">▾</span>
             <div>
               <div class="card-title" style="color:${color}">${icon} ${title}</div>
-              <div class="card-subtitle">${list.length} member${list.length === 1 ? '' : 's'}${(!isViewerRole() && list.length) ? ` · 💰 <b style="color:${color}">${fmt(_sumVal(list))} QAR</b> ${t('potential', 'محتمل')}` : ''}${selectedInSection ? ` · <b style="color:var(--blue)">${selectedInSection} selected</b>` : ''}${isCollapsed ? ' · collapsed (click to expand)' : ''}</div>
+              <div class="card-subtitle">${list.length} member${list.length === 1 ? '' : 's'}${(!isViewerRole() && list.length) ? ` · 💰 <b style="color:${color}">${_hm(_sumVal(list))} QAR</b> ${t('potential', 'محتمل')}` : ''}${selectedInSection ? ` · <b style="color:var(--blue)">${selectedInSection} selected</b>` : ''}${isCollapsed ? ' · collapsed (click to expand)' : ''}</div>
             </div>
           </div>
         </div>
@@ -33167,54 +33240,48 @@ PAGES.expiring = (main) => {
     </div>
 
     <div class="kpi-grid mb-3" style="display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px">
-      <div class="kpi red" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='expired';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
-        <div class="kpi-icon">⛔</div>
-        <div class="kpi-label">Already Expired</div>
-        <div class="kpi-value num">${expired.length}</div>
-        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valExpired)} QAR</div>`}
-        <div class="kpi-delta flat">Lost members · click to filter</div>
-      </div>
       <div class="kpi orange" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='soon';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
         <div class="kpi-icon">⏰</div>
         <div class="kpi-label">Expiring in ≤ ${threshold} days</div>
         <div class="kpi-value num">${expiringSoon.length}</div>
-        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valSoon)} QAR</div>`}
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${_hm(valSoon)} QAR</div>`}
         <div class="kpi-delta flat">Call them now · click to filter</div>
       </div>
       <div class="kpi orange" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='d7';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
         <div class="kpi-icon">⏳</div>
         <div class="kpi-label">Expiring in ≤ 7 days</div>
         <div class="kpi-value num">${expiringSoon.length + week.length}</div>
-        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valSoon + valWeek)} QAR</div>`}
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${_hm(valSoon + valWeek)} QAR</div>`}
         <div class="kpi-delta flat">This week · click to filter</div>
       </div>
       <div class="kpi" style="cursor:pointer;border:1px solid var(--purple)" onclick="document.getElementById('exp-bucket').value='completed';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
         <div class="kpi-icon">✅</div>
         <div class="kpi-label" style="color:var(--purple)">Completed</div>
         <div class="kpi-value num" style="color:var(--purple)">${completed.length}</div>
-        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valCompleted)} QAR</div>`}
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${_hm(valCompleted)} QAR</div>`}
         <div class="kpi-delta flat">Finished classes · click to filter</div>
       </div>
       <div class="kpi blue" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='endingsoon';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
         <div class="kpi-icon">🏁</div>
         <div class="kpi-label">${t('Completed soon', 'قارب على الاكتمال')}</div>
         <div class="kpi-value num">${endingSoon.length}</div>
-        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valEnding)} QAR</div>`}
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${_hm(valEnding)} QAR</div>`}
         <div class="kpi-delta flat">${t('2 classes or less left · click to filter', 'متبقي حصتين أو أقل · اضغط للتصفية')}</div>
       </div>
       <div class="kpi blue" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='upcoming';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
         <div class="kpi-icon">📅</div>
         <div class="kpi-label">Expiring in ≤ 30 days</div>
         <div class="kpi-value num">${week.length + upcoming.length}</div>
-        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valWeek + valUpcoming)} QAR</div>`}
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${_hm(valWeek + valUpcoming)} QAR</div>`}
         <div class="kpi-delta flat">On the horizon · click to filter</div>
       </div>
-      ${isViewerRole() ? '' : `<div class="kpi green" style="cursor:pointer" onclick="navigate('duepayment')" title="${t('Total outstanding due — open the Due Payment screen', 'إجمالي المستحقات — افتح شاشة المدفوعات المستحقة')}">
-        <div class="kpi-icon">💰</div>
-        <div class="kpi-label">${t('Total Due', 'إجمالي المستحق')}</div>
-        <div class="kpi-value num">${fmt(totalDueAll)} <span style="font-size:12px;color:var(--text-dim)">QAR</span></div>
-        <div class="kpi-delta flat">${t('Outstanding balance · open Due Payment', 'رصيد مستحق · افتح المدفوعات المستحقة')} →</div>
-      </div>`}
+      <div class="kpi red" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='expired';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
+        <div class="kpi-icon">⛔</div>
+        <div class="kpi-label">Already Expired</div>
+        <div class="kpi-value num">${expired.length}</div>
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${_hm(valExpired)} QAR</div>`}
+        <div class="kpi-delta flat">Lost members · click to filter</div>
+      </div>
     </div>
 
     <div class="card" style="padding:14px 16px;margin-bottom:14px">
