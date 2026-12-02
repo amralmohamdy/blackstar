@@ -32893,7 +32893,7 @@ PAGES.expiring = (main) => {
   const AVG_RENEWAL = (state.settings && Number(state.settings.avgRenewalValue)) || 350;
   let filter = { sports: [], coach: 'all', search: '', bucket: 'all', sort: 'expiry', reminded: 'all' };   // v6.519: sports is a MULTI-select
   // Which sections are collapsed (default: all open)
-  const collapsed = { soon: false, week: false, expired: false, upcoming: false, completed: false, endingsoon: false };
+  const collapsed = { soon: false, week: false, expired: false, upcoming: false, endingsoon: false, completed: false };
   const showAll = {};   // v6.1114 — a long section (342 expired) draws its first 80 rows; “Show all” draws the rest
   const ROW_LIMIT = 80;
   // Bulk-selected member IDs (across all sections)
