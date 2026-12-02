@@ -3390,8 +3390,14 @@ function viewMember(id) {
       ...(currentRole() === 'admin' ? [{ label: m.blacklisted ? '✅ ' + t('Remove from black list', 'إزالة من القائمة السوداء') : '🚫 ' + t('Black list', 'قائمة سوداء'), class: 'btn ghost', onclick: () => { toggleBlacklist(id); } }] : []),
       ...(isViewerRole() ? [] : [{ label: '📜 Full History', class: 'btn ghost', onclick: () => { closeModal(); openMemberHistory(id); } }]),
       ...(currentRole() === 'admin' ? [{ label: '📤 ' + t('Export profile', 'تصدير الملف'), class: 'btn ghost', onclick: () => { exportMemberProfile(id); } }] : []),
+      // v6.1170 — Freeze / Unfreeze on the member card (admin + reception)
+      ...(!canManageFreeze() ? [] : (m.currentFreezeUntil && TODAY <= m.currentFreezeUntil)
+        ? [{ label: '⏯ ' + t('Unfreeze', 'إلغاء التجميد'), class: 'btn primary', onclick: () => { unfreezeMember(id); } }]
+        : [{ label: '❄️ ' + t('Freeze', 'تجميد'), class: 'btn ghost', onclick: () => { closeModal(); freezeMember(id); } },
+          ...(m.freezes || []).filter(f => f && f.partial && !f.endedEarly && f.start <= TODAY && TODAY <= f.end)
+            .map(f => ({ label: '⏯ ' + t('Unfreeze', 'إلغاء التجميد') + ' ' + (f.sports || []).join(', '), class: 'btn primary', onclick: () => { unfreezeSports(id, f.id); } }))]),
       { label: '👨‍👩‍👧 Family', class: 'btn ghost', onclick: () => { closeModal(); assignFamily(id); } },
-      { label: 'Edit', class: 'btn ghost', onclick: () => { closeModal(); editMember(id); } },
+      { label: 'Edit',class: 'btn ghost', onclick: () => { closeModal(); editMember(id); } },
       ...(['admin', 'receptionist'].includes(currentRole()) ? [{ label: '👋 ' + t('Send Welcome Message', 'إرسال رسالة الترحيب'), class: 'btn primary', onclick: () => { sendWelcomeMessage(id); } }] : []),
       { label: 'Close', class: 'btn primary', onclick: closeModal },
     ],
@@ -3722,7 +3728,7 @@ window.unfreezeMember = function(id) {
   if (!confirm(`End the freeze for ${m.name} now?\n\nThe expiry date stays where it is (already shifted when the freeze was applied). Future activity resumes immediately.`)) return;
   // Mark the freeze as ended early
   const f = (m.freezes || []).find(fr => fr.end === m.currentFreezeUntil);
-  if (f) f.endedEarly = TODAY;
+  if (f) { f.endedEarly = TODAY; f.plannedEnd = f.end; f.end = addDays(TODAY, -1); }   // v6.1170 — attendance / pay stop seeing it as frozen
   const wasUntil = m.currentFreezeUntil;
   m.currentFreezeUntil = null;
   stampUpdate(m);
@@ -22784,10 +22790,6 @@ PAGES.salaries = (main) => {
     </div>
     <div class="card">
       <div class="filter-bar" style="flex-wrap:wrap;align-items:center;gap:10px">
-        <label id="sal-attended-only" style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-mute);cursor:pointer" title="${t('When ON, an EXPIRED membership pays the coach ONLY for classes actually attended — no true-up of carried-forward / unused sessions. Applies to every coach except those overridden on the Team page. (Attendance basis only.)', 'عند التفعيل، العضوية المنتهية تدفع للمدرب مقابل الحصص المحضورة فقط — دون احتساب الحصص المُرحّلة/غير المحضورة. تنطبق على كل المدربين إلا من له إعداد خاص في صفحة الفريق. (أساس الحضور فقط.)')}">
-          <input type="checkbox" id="sal-attended-only-cb" ${state.settings?.payAttendedOnly ? 'checked' : ''} /> ${t('Exclude carried-forward for expired (pay attended only)', 'استبعاد المُرحّل للمنتهية (دفع المحضور فقط)')}
-        </label>
-        <span style="opacity:.35">|</span>
         <select id="sal-coachset" class="btn ghost" title="${t('Show active coaches, deactivated coaches (to view and print their salaries), or everyone', 'اعرض المدربين النشطين أو المعطّلين (لعرض وطباعة رواتبهم) أو الجميع')}">
           <option value="active" ${filter.coachSet === 'active' ? 'selected' : ''}>${t('Active coaches', 'المدربون النشطون')}</option>
           <option value="inactive" ${filter.coachSet === 'inactive' ? 'selected' : ''}>${t('Inactive (deactivated) coaches', 'المدربون المعطّلون')}</option>
@@ -22817,7 +22819,7 @@ PAGES.salaries = (main) => {
             <th>Name</th>
             <th>Breakdown</th>
             <th class="text-right" title="${t('GROSS = what the person EARNED this month (fixed salary + commission + bonuses), before anything is taken off.', 'الإجمالي (Gross) = ما استحقه الشخص هذا الشهر (راتب ثابت + عمولة + مكافآت) قبل أي خصم.')}">Gross (QAR)</th>
-            <th class="text-right" title="Commission not yet earned: the remainder on still-active memberships. It's paid as those classes are attended, or trued-up when the membership expires.">Pending</th>
+            <th class="text-right" title="Commission not yet earned: the remainder on still-active memberships. It's paid as those classes are attended.">Pending</th>
             <th class="text-right">Advance</th>
             <th class="text-right" title="${t('NET = what is really due to pay = Gross − advances already taken ± the late adjustments you accepted. A person who took more advance than he earned shows a NEGATIVE net (Carry moves it to next month).', 'الصافي (Net) = المستحق فعلًا للدفع = الإجمالي − السلف المأخوذة ± التعديلات المتأخرة المقبولة. من أخذ سلفة أكبر مما كسب يظهر صافيه بالسالب (زر Carry يرحّله للشهر القادم).')}">Net Pay</th>
             <th>Status</th>
@@ -22833,15 +22835,6 @@ PAGES.salaries = (main) => {
   window._salRecalc = refresh;   // v6.436 — the 🔄 Recalculate button re-runs the live commission compute
   $('#sal-month').addEventListener('change', e => { filter.month = e.target.value; window._salMonth = filter.month; refresh(); });
   $('#sal-coachset').addEventListener('change', e => { filter.coachSet = e.target.value; window._salCoachSet = filter.coachSet; refresh(); });
-  const salAttendedOnly = $('#sal-attended-only-cb');
-  if (salAttendedOnly) salAttendedOnly.addEventListener('change', e => {
-    if (currentRole() !== 'admin') { toast('Only an admin can change this', 'error'); e.target.checked = !!(state.settings && state.settings.payAttendedOnly); return; }
-    if (!state.settings) state.settings = {};
-    state.settings.payAttendedOnly = !!e.target.checked;
-    save();
-    refresh();
-    confirmSaved(e.target.checked ? t('Expired memberships now pay attended only (no carry-forward)', 'المنتهية تدفع المحضور فقط') : t('Carry-forward true-up restored for expired memberships', 'أُعيد احتساب المُرحّل للمنتهية'));
-  });
   const salCommStart = $('#sal-comm-start');
   if (salCommStart) salCommStart.addEventListener('change', e => {
     e.target.value = commissionStartDate();   // v6.938 — fixed at 1 Jun 2026, not editable
@@ -24349,7 +24342,7 @@ window.showRevenueDetail = function(coachId, monthKey) {
       ${pendingLines.length ? `
         <div style="margin-top:14px">
           <div style="font-weight:700;font-size:13px;margin-bottom:6px">⏳ Pending — not yet attended</div>
-          <div class="text-mute" style="font-size:11px;margin-bottom:8px">NOT part of this month's pay. These packages have classes left (payment status does not matter). ${escapeHtml(c.name)} earns them as the member attends, or as a true-up when the membership ends — they'll show up in a future month's pay, on top of that month's commission.</div>
+          <div class="text-mute" style="font-size:11px;margin-bottom:8px">NOT part of this month's pay. These packages have classes left (payment status does not matter). ${escapeHtml(c.name)} earns them as the member attends — they'll show up in a future month's pay, on top of that month's commission.</div>
           <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden">
             <table style="width:100%;font-size:13px">
               <thead style="background:var(--surface-2)"><tr>
@@ -24666,7 +24659,7 @@ window.downloadRevenueDetailPDF = function(coachId, monthKey) {
 
       ${pendingLines.length ? `
       <h2>⏳ Pending — not yet attended</h2>
-      <div style="font-size:11px;color:#666;margin-bottom:6px"><b>Not part of this month's pay.</b> These packages have classes left (payment status does not matter). ${escapeHtml(c.name)} earns these as the member attends, or as a true-up when the membership ends — they appear in a future month's pay on top of that month's commission.</div>
+      <div style="font-size:11px;color:#666;margin-bottom:6px"><b>Not part of this month's pay.</b> These packages have classes left (payment status does not matter). ${escapeHtml(c.name)} earns these as the member attends — they appear in a future month's pay on top of that month's commission.</div>
       <table>
         <thead><tr><th>#</th><th>Member</th><th>Sport</th><th>Start</th><th>End</th><th>Classes left</th><th style="text-align:right">Pending (QAR)</th></tr></thead>
         <tbody>
@@ -26610,6 +26603,12 @@ PAGES.settings = (main, section) => {
       </div>
       <div class="form-row">
         <div class="field">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input id="pref-trueup" type="checkbox" ${cur.salaryTrueUp ? 'checked' : ''} style="width:auto" /> 💰 ${t('Pay coaches a true-up when a package ends', 'دفع التسوية (true-up) للمدرب عند انتهاء الباقة')}</label>
+          <div class="text-mute" style="font-size:11px;margin-top:4px">${t('OFF by default: coaches are paid only for classes attended. When ON, an ended package also pays 2 of the unattended classes. Applies to packages ending from 1 Dec 2026.', 'متوقف افتراضياً: المدرب يأخذ الحصص المحضورة فقط. عند التفعيل تدفع الباقة المنتهية حصتين من غير المحضورة. ينطبق على الباقات المنتهية من 1 ديسمبر 2026.')}</div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input id="pref-auditenabled" type="checkbox" ${cur.auditEnabled ? 'checked' : ''} style="width:auto" /> 📋 ${t('Enable audit log (record every edit)', 'تفعيل سجل التدقيق (تسجيل كل تعديل)')}</label>
           <div class="text-mute" style="font-size:11px;margin-top:4px">${t('OFF by default. The audit log traces who changed what, but it grows forever and can fill the app’s storage, so it is off unless you need it. Turning it on starts recording from now — it does not recover past history. The Audit Log screen only appears when this is on.', 'متوقف افتراضياً. يتتبع السجل من غيّر ماذا، لكنه ينمو بلا حدود وقد يملأ مساحة التخزين، لذا يبقى متوقفاً ما لم تحتجه. تفعيله يبدأ التسجيل من الآن — لا يستعيد السجل السابق. تظهر شاشة السجل فقط عند تفعيله.')}</div>
         </div>
@@ -26842,6 +26841,12 @@ PAGES.settings = (main, section) => {
         state.settings.idleLogoutMin = idle;
         if (typeof _idleReset === 'function') _idleReset();  // apply the new timeout immediately
       }
+    }
+    const tuEl = $('#pref-trueup');
+    if (tuEl && currentRole() === 'admin') {
+      if (!!state.settings.salaryTrueUp !== !!tuEl.checked) audit('settings.salary_trueup', 'settings', 'Salary true-up turned ' + (tuEl.checked ? 'ON' : 'OFF'));
+      state.settings.salaryTrueUp = !!tuEl.checked;
+      if (tuEl.checked) state.settings.payAttendedOnly = false;   // old club-wide switch must not block it
     }
     const auditEl = $('#pref-auditenabled');
     if (auditEl && currentRole() === 'admin') { if (!!state.settings.auditEnabled !== !!auditEl.checked) audit('settings.audit_toggle', 'settings:audit', 'Full audit log turned ' + (auditEl.checked ? 'ON' : 'OFF')); state.settings.auditEnabled = !!auditEl.checked; }   // v6.580
@@ -27948,7 +27953,9 @@ PAGES.attendance = (main) => {
         const _subs3 = (_m3.subscriptions || []).filter(s => s && (s.activity || '') === _b3 && String(s.status || '').toLowerCase() !== 'withdrawn');
         const _covered = _subs3.some(s => (!s.start || String(s.start).slice(0, 10) <= cell.iso) && (!subCoverEnd(s) || cell.iso <= subCoverEnd(s)));
         const _uncovered = _subs3.length > 0 && !_covered;
-        if (_uncovered || String(status).toLowerCase() === 'expired') {
+        // completed package, not renewed yet
+        const _done = (String(status).toLowerCase() === 'completed' || (sess && sess.left === 0)) && !_subs3.some(s => String(s.start || '').slice(0, 10) > cell.iso);
+        if (_uncovered || _done || String(status).toLowerCase() === 'expired') {
           const _q = v => JSON.stringify(v).replace(/"/g, '&quot;');
           _dueBtn += '<button type="button" onclick="_attRenewNow(' + _m3.id + ',' + _q(_b3) + ',' + (_uncovered ? _q(cell.iso) : 'null') + ')" style="width:100%;margin-top:14px;padding:13px 16px;font-size:15px;font-weight:800;border:none;border-radius:12px;color:#fff;cursor:pointer;background:linear-gradient(135deg,#ef4444,#dc2626)">🔄 ' + escapeHtml(t('Renew now', 'تجديد الآن')) + (_uncovered ? ' · ' + escapeHtml(t('starts ', 'يبدأ ')) + escapeHtml(fmtDate(cell.iso)) : '') + '</button>';
           if (typeof isRealPhone === 'function' && isRealPhone((typeof welcomeContactPhone === 'function') ? welcomeContactPhone(_m3) : _m3.phone)) {
@@ -28540,7 +28547,8 @@ PAGES.attendance = (main) => {
       // Expired but fully paid → a renewal candidate: highlight in amber so reception
       // is prompted to extend the membership (distinct from the red UNPAID case).
       // v6.568: a history row (switched-away/finished coach) is never a renewal candidate.
-      const needsRenewal = !hist && isExpired && _due <= 0.5 && currentRole() !== 'coach';
+      const _rowDone = (sportDone || campOver || isCompleted) && !(m.subscriptions || []).some(s => s && (s.activity || '') === sport && !s.switchedAwayTo && String(s.start || '') > TODAY);   // completed rows too
+      const needsRenewal = !hist && (isExpired || _rowDone) && _due <= 0.5 && currentRole() !== 'coach';
       const rowStyle = hist
         ? 'background:rgba(120,120,140,.10);opacity:.7'   // v6.568: switched-away/completed coach = history, greyed
         : campOver
@@ -28588,7 +28596,7 @@ PAGES.attendance = (main) => {
           ${cells}
           <td class="att-total" title="${escapeHtml(t('Classes attended in the whole package', 'الحصص المحضورة في الباقة كلها'))} · ${escapeHtml(t('in the days shown', 'في الأيام المعروضة'))}: ${_shownY}"><span style="color:var(--green);font-weight:600">${y}</span><span class="text-mute"> / ${total || '—'}</span></td>
           <td class="text-right" style="color:${rate >= 75 ? 'var(--green)' : rate >= 40 ? 'var(--accent-2)' : rate > 0 ? 'var(--red)' : 'var(--text-mute)'};font-weight:600">${total ? rate + '%' : '—'}</td>
-          <td class="att-export-cell" style="text-align:center;white-space:nowrap">${needsRenewal ? `<button class="btn sm" style="background:var(--accent-2);border-color:var(--accent-2);color:#fff;margin-right:4px" onclick="window.addRenewal(${m.id})" title="Renew ${escapeHtml(m.name)}'s membership">🔄 ${t('Renew', 'تجديد')}</button>` : ''}${_canStudentPdf ? `<button class="btn ghost sm" onclick="window._attPdf(${m.id}, null, '${sportEsc}')" title="Export ${escapeHtml(m.name)} · ${escapeHtml(sport)} attendance">⬇ PDF</button>` : ''}</td>
+          <td class="att-export-cell" style="text-align:center;white-space:nowrap">${needsRenewal ? `<button class="btn sm" style="background:var(--accent-2);border-color:var(--accent-2);color:#fff;margin-right:4px" onclick="window.addRenewal(${m.id}, { sport: '${sportEsc}' })" title="Renew ${escapeHtml(m.name)}'s membership">🔄 ${t('Renew', 'تجديد')}</button>` : ''}${_canStudentPdf ? `<button class="btn ghost sm" onclick="window._attPdf(${m.id}, null, '${sportEsc}')" title="Export ${escapeHtml(m.name)} · ${escapeHtml(sport)} attendance">⬇ PDF</button>` : ''}</td>
         </tr>`;
     }).join('');
 
@@ -32885,7 +32893,7 @@ PAGES.expiring = (main) => {
   const AVG_RENEWAL = (state.settings && Number(state.settings.avgRenewalValue)) || 350;
   let filter = { sports: [], coach: 'all', search: '', bucket: 'all', sort: 'expiry', reminded: 'all' };   // v6.519: sports is a MULTI-select
   // Which sections are collapsed (default: all open)
-  const collapsed = { soon: false, week: false, expired: false, upcoming: false, completed: false };
+  const collapsed = { soon: false, week: false, expired: false, upcoming: false, completed: false, endingsoon: false };
   const showAll = {};   // v6.1114 — a long section (342 expired) draws its first 80 rows; “Show all” draws the rest
   const ROW_LIMIT = 80;
   // Bulk-selected member IDs (across all sections)
@@ -32931,13 +32939,16 @@ PAGES.expiring = (main) => {
     .filter(r => r.m && !r.m.deleted && !r.m.blacklisted && memberStatus(r.m) !== 'Withdrawn' && memberStatus(r.m) !== 'Frozen')
     .map(r => ({ m: r.m, days: (daysUntil(r.m.expiryDate) || 0), completed: true }));
   completed.sort((a, b) => a.days - b.days);
+  // v6.1169 — about to finish: 1-2 classes left
+  const endingSoon = membersCompletingSoon().map(r => ({ m: r.m, days: (daysUntil(r.m.expiryDate) || 0), near: r.near }));
+  endingSoon.sort((a, b) => Math.min(...a.near.map(n => n.left)) - Math.min(...b.near.map(n => n.left)) || a.days - b.days);
 
   // "Recently expired" = expired within the last N days (win-back window), N configurable.
   const recentDays = state.settings?.recentlyExpiredDays || 15;
   const recentCount = expired.filter(x => x.days >= -recentDays).length;
 
   // Sports + coaches present in the expiring lists, for the dropdowns
-  const allEntries = [...expired, ...expiringSoon, ...week, ...upcoming, ...completed];
+  const allEntries = [...expired, ...expiringSoon, ...week, ...upcoming, ...completed, ...endingSoon];
   const sportsInList = [...new Set(allEntries.flatMap(({m}) =>
     [m.sport, ...((m.enrollments||[]).map(e=>e.sport)), ...((m.subscriptions||[]).map(s=>s.activity))].filter(Boolean)
   ))].sort();
@@ -32946,7 +32957,7 @@ PAGES.expiring = (main) => {
   // every summary box so the desk sees the money at stake, not just the head-count.
   const _rv = m => (typeof memberRenewalValue === 'function' ? (Number(memberRenewalValue(m)) || 0) : 0);
   const _sumVal = arr => arr.reduce((s, x) => s + _rv(x.m), 0);
-  const valExpired = _sumVal(expired), valSoon = _sumVal(expiringSoon), valWeek = _sumVal(week), valUpcoming = _sumVal(upcoming), valCompleted = _sumVal(completed);
+  const valExpired = _sumVal(expired), valSoon = _sumVal(expiringSoon), valWeek = _sumVal(week), valUpcoming = _sumVal(upcoming), valCompleted = _sumVal(completed), valEnding = _sumVal(endingSoon);
   // v6.631 — total OUTSTANDING DUE across all members, using the SAME member-netted basis as the Due
   // Payment screen (memberOutstanding + non-membership invoice balances, sub-QAR residuals ignored) so
   // the box matches that page exactly. The box links to the Due Payment screen.
@@ -33038,8 +33049,8 @@ PAGES.expiring = (main) => {
   // screen, so the two screens agree on who's "completed". (v6.380)
   const _completedRenewIds = new Set(_readyRows.map(r => r.m && r.m.id).filter(v => v != null));
 
-  function rowHtml({ m, days, completed }, bucket, _n) {
-    const color = bucket === 'expired' ? 'var(--red)' : bucket === 'completed' ? 'var(--purple)' : (bucket === 'soon' || bucket === 'week') ? 'var(--accent-2)' : 'var(--text-dim)';
+  function rowHtml({ m, days, completed, near }, bucket, _n) {
+    const color = bucket === 'expired' ? 'var(--red)' : bucket === 'completed' ? 'var(--purple)' : bucket === 'endingsoon' ? 'var(--blue)' : (bucket === 'soon' || bucket === 'week') ? 'var(--accent-2)' : 'var(--text-dim)';
     // Sign-based so the Completed group (whose expiry can be past OR future) reads correctly.
     const label = days < 0 ? `${Math.abs(days)}d ago` : days === 0 ? 'today' : `in ${days}d`;
     const phone = m.phone && !m.phone.startsWith('+9747000') ? m.phone : null;
@@ -33067,6 +33078,7 @@ PAGES.expiring = (main) => {
             <div>
               <div style="font-weight:600">${escapeHtml(m.name)}${m.nameArabic ? ` · <span class="text-dim" style="font-weight:normal" dir="rtl">${escapeHtml(m.nameArabic)}</span>` : ''}</div>
               <div class="text-mute" style="font-size:11px">${escapeHtml(m.sport)} · ${escapeHtml(coachName(m.coachId))}</div>
+              ${bucket === 'endingsoon' && near ? `<div style="font-size:11px;font-weight:700;color:var(--blue)">${near.map(n => `${escapeHtml(n.sport)}: ${n.left} ${t('left', 'متبقي')} (${n.attended}/${n.total})`).join(' · ')}</div>` : ''}
             </div>
           </div>
         </td>
@@ -33183,6 +33195,13 @@ PAGES.expiring = (main) => {
         ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valCompleted)} QAR</div>`}
         <div class="kpi-delta flat">Finished classes · click to filter</div>
       </div>
+      <div class="kpi blue" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='endingsoon';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
+        <div class="kpi-icon">🏁</div>
+        <div class="kpi-label">${t('Completed soon', 'قارب على الاكتمال')}</div>
+        <div class="kpi-value num">${endingSoon.length}</div>
+        ${isViewerRole() ? '' : `<div class="kpi-delta" style="color:#0f9d58;font-weight:700">💰 ${fmt(valEnding)} QAR</div>`}
+        <div class="kpi-delta flat">${t('2 classes or less left · click to filter', 'متبقي حصتين أو أقل · اضغط للتصفية')}</div>
+      </div>
       <div class="kpi blue" style="cursor:pointer" onclick="document.getElementById('exp-bucket').value='upcoming';document.getElementById('exp-bucket').dispatchEvent(new Event('change'))">
         <div class="kpi-icon">📅</div>
         <div class="kpi-label">Expiring in ≤ 30 days</div>
@@ -33209,6 +33228,7 @@ PAGES.expiring = (main) => {
           <option value="recent">🔴 Recently expired (≤ ${recentDays} days)</option>
           <option value="expired">⛔ Already expired</option>
           <option value="upcoming">📅 Expiring in ≤ 30 days</option>
+          <option value="endingsoon">🏁 ${t('Completed soon (2 classes or less)', 'قارب على الاكتمال (حصتين أو أقل)')}</option>
           <option value="completed">✅ Completed — finished classes</option>
         </select>
         ${multiFilterHTML('exp-sport', sportsInList.map(s => [s, s]), filter.sports, { allText: t('All sports', 'كل الرياضات'), noun: t('sports', 'رياضات'), minWidth: 150 })}
@@ -33302,6 +33322,8 @@ PAGES.expiring = (main) => {
       parts.push(section('Already expired', 'var(--red)', '⛔', eFiltered, 'expired'));
     if (filter.bucket === 'all' || filter.bucket === 'upcoming')
       parts.push(section('Expiring within 30 days', 'var(--blue)', '📅', uFiltered, 'upcoming'));
+    if (filter.bucket === 'all' || filter.bucket === 'endingsoon')
+      parts.push(section(t('Completed soon — 2 classes or less left', 'قارب على الاكتمال — متبقي حصتين أو أقل'), 'var(--blue)', '🏁', applySort(endingSoon.filter(matchFilter)), 'endingsoon'));
     // Completed — members who finished their classes (ready to renew). Shown in the default
     // view and when the status filter is set to Completed. (v6.423)
     if (filter.bucket === 'all' || filter.bucket === 'completed')
@@ -33345,6 +33367,8 @@ PAGES.expiring = (main) => {
                    : bucket === 'soon' ? expiringSoon.filter(matchFilter)
                    : bucket === 'week' ? week.filter(matchFilter)
                    : bucket === 'expired' ? expired.filter(matchFilter)
+                   : bucket === 'endingsoon' ? endingSoon.filter(matchFilter)
+                   : bucket === 'completed' ? completed.filter(matchFilter)
                    : upcoming.filter(matchFilter);
         const phoneIds = list.filter(x => x.m.phone && !x.m.phone.startsWith('+9747000')).map(x => x.m.id);
         if (e.target.checked) phoneIds.forEach(id => selectedIds.add(id));
@@ -33364,6 +33388,8 @@ PAGES.expiring = (main) => {
       const list = b === 'soon' ? expiringSoon.filter(matchFilter)
                   : b === 'week' ? week.filter(matchFilter)
                   : b === 'expired' ? expired.filter(matchFilter)
+                  : b === 'endingsoon' ? endingSoon.filter(matchFilter)
+                  : b === 'completed' ? completed.filter(matchFilter)
                   : upcoming.filter(matchFilter);
       const sel = list.filter(x => selectedIds.has(x.m.id)).length;
       const sub = h.querySelector('.card-subtitle');
@@ -33409,11 +33435,11 @@ PAGES.expiring = (main) => {
   $('#exp-search').addEventListener('input', e => { filter.search = e.target.value; renderSections(); });
   attachRecentSearch('exp-search', 'campmembers');
   $('#exp-collapse-all').addEventListener('click', () => {
-    collapsed.soon = collapsed.expired = collapsed.upcoming = true;
+    collapsed.soon = collapsed.expired = collapsed.upcoming = collapsed.endingsoon = true;
     renderSections();
   });
   $('#exp-expand-all').addEventListener('click', () => {
-    collapsed.soon = collapsed.expired = collapsed.upcoming = false;
+    collapsed.soon = collapsed.expired = collapsed.upcoming = collapsed.endingsoon = false;
     renderSections();
   });
 
