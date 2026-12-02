@@ -6805,6 +6805,13 @@ PAGES.families = (main) => {
 // A single place to see & undo deletions. Archived MEMBERS and deleted INVOICES are
 // soft-deleted (recoverable in one click). A read-only deletion LOG (from the immutable
 // audit trail) shows every delete/archive/purge so nothing is invisible. Admin-only.
+// v6.1175 — the differing fields of one sync conflict
+function _syncConflictDetailHtml(it) {
+  if (!it.fields) return '';
+  const rows = it.fields.map(f => `<div><b>${escapeHtml(f.k)}</b> · ${t('was', 'كان')}: ${escapeHtml(f.was)} · ${t('this device', 'هذا الجهاز')}: ${escapeHtml(f.mine)} · ${t('cloud', 'السحابة')}: ${escapeHtml(f.cloud)}</div>`).join('');
+  const who = [it.cloudBy, it.cloudAt].filter(Boolean).join(' · ');
+  return `<div class="text-mute" dir="ltr" style="font-size:11px;margin:2px 0 6px;word-break:break-all">${rows}${who ? `<div>${t('cloud copy by', 'نسخة السحابة بواسطة')}: ${escapeHtml(who)}</div>` : ''}${it.mineAt ? `<div>${t('this device at', 'هذا الجهاز في')}: ${escapeHtml(it.mineAt)}</div>` : ''}</div>`;
+}
 PAGES.trash = (main) => {
   if (currentRole() !== 'admin') {
     main.innerHTML = `<div class="topbar"><div><h1>🗑 ${t('Trash', 'المهملات')}</h1></div></div><div class="card text-mute" style="text-align:center;padding:40px">${t('Admins only.', 'المشرفون فقط.')}</div>`;
@@ -6891,12 +6898,12 @@ PAGES.trash = (main) => {
     </div>
 
     <div class="card" style="margin-bottom:16px">
-      <div class="card-header"><div><div class="card-title">↔ ${t('Sync conflicts', 'تعارضات المزامنة')}</div><div class="card-subtitle">${t('When another device edited the SAME record at the same time — your version was kept, both sides’ separate changes were merged. This device, this session.', 'عندما عدّل جهاز آخر نفس السجل في نفس الوقت — احتُفظ بنسختك ودُمجت تغييرات الطرفين المنفصلة. هذا الجهاز، هذه الجلسة.')}</div></div></div>
+      <div class="card-header"><div><div class="card-title">↔ ${t('Sync conflicts', 'تعارضات المزامنة')}</div><div class="card-subtitle">${t('When another device edited the SAME record at the same time — your version was kept, both sides’ separate changes were merged. Kept on this device.', 'عندما عدّل جهاز آخر نفس السجل في نفس الوقت — احتُفظ بنسختك ودُمجت تغييرات الطرفين المنفصلة. محفوظ على هذا الجهاز.')}</div></div></div>
       ${syncLog.length ? `<div style="overflow-x:auto"><table class="data-table" style="width:100%;font-size:12px">
         <thead><tr><th style="padding:6px 8px">${t('When', 'متى')}</th><th style="padding:6px 8px">${t('Records both devices edited', 'سجلات عدّلها الجهازان')}</th></tr></thead>
         <tbody>${syncLog.map(e => `<tr>
           <td style="padding:6px 8px;white-space:nowrap" class="text-mute">${e.ts ? ((typeof fmtDateTime === 'function') ? fmtDateTime(e.ts) : fmtDate(String(e.ts).slice(0, 10))) : '—'}</td>
-          <td style="padding:6px 8px">${(e.items || []).map(it => `<span class="badge" style="font-size:9px;margin:1px">${escapeHtml(String(it.coll || ''))} · ${escapeHtml(String(it.name || ''))}</span>`).join(' ') || `${e.count} ${t('records', 'سجلات')}`}</td>
+          <td style="padding:6px 8px">${(e.items || []).map(it => `<span class="badge" style="font-size:9px;margin:1px">${escapeHtml(String(it.coll || ''))} · ${escapeHtml(String(it.name || ''))}</span>` + _syncConflictDetailHtml(it)).join(' ') || `${e.count} ${t('records', 'سجلات')}`}</td>
         </tr>`).join('')}</tbody>
       </table></div>` : `<div class="text-mute" style="font-size:13px;padding:8px">${t('No multi-device conflicts detected this session. 🎉', 'لم تُكتشف تعارضات بين الأجهزة في هذه الجلسة. 🎉')}</div>`}
     </div>
