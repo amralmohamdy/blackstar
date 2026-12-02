@@ -2897,7 +2897,7 @@ function viewMember(id) {
     if (!e || !e.sport || _subSports.has(e.sport)) continue;
     const st = e.start || m.startDate || m.joinDate || null;
     const val = parseInt(e.validity) || 30;
-    const end = st ? ((isCampSport(e.sport) && typeof campEndDate === 'function') ? campEndDate(st, val)
+    const end = st ? ((isCampSport(e.sport) && typeof campEndDate === 'function') ? (winterWindowEnd(e.sport, st) || campEndDate(st, val))
                      : (typeof addDays === 'function' ? addDays(st, val) : null)) : null;
     allSubs.push({ activity: e.sport, coachId: e.coachId, start: st, end,
       totalClasses: parseInt(e.classes) || 0, attendedClasses: 0, _synthFromEnrollment: true });
@@ -3958,7 +3958,7 @@ function enrollRowHtml(row, idx) {
   // This sport's own expiry = its start + its window. For camp the window is the
   // validity (calendar days); for other sports it's the validity too.
   const eDays = isCamp ? campVal : valSel;
-  const expiryHint = (row.start && eDays > 0) ? `⏳ ${escapeHtml(row.sport)} expires <b>${fmtDate(addDays(row.start, eDays))}</b>` : '';
+  const expiryHint = (row.start && eDays > 0) ? `⏳ ${escapeHtml(row.sport)} expires <b>${fmtDate(winterWindowEnd(row.sport, row.start) || addDays(row.start, eDays))}</b>` : '';
 
   const buttonCell = row.paid
     ? `<div style="display:flex;gap:4px;align-items:end">
@@ -4091,6 +4091,7 @@ function renderEnrollRows() {
         const wasCamp = isCampSport(row.sport);
         const isNowCamp = isCampSport(val);
         row.sport = val;
+        if (val === WINTER_CAMP && !row.paid && String(row.start || TODAY) < WINTER_CAMP_START && TODAY < WINTER_CAMP_START) row.start = WINTER_CAMP_START;
         if (isPrivateSport(val)) row.private = true;   // v6.653: a "(Private)" sport starts ticked; who approached still has to be chosen
         // If the currently-picked coach doesn't teach the new sport, clear it so
         // the admin must re-pick from the (now correctly filtered) coach list.
@@ -8531,8 +8532,8 @@ window.editCampMember = function(id) {
           const campPayDate = start || TODAY;
           const campPayMonth = campPayDate.slice(0, 7);
           if (campEnr) { campEnr.durationLabel = picked.label; campEnr.classes = campClassCount(picked.days); campEnr.price = price; campEnr.start = campEnr.start || start; }
-          if (campSub) { campSub.durationLabel = picked.label; campSub.totalClasses = campClassCount(picked.days); campSub.start = campSub.start || start; campSub.end = campEndDate(start, picked.days); }
-          if (isCampSport(m.sport)) { m.expiryDate = campEndDate(start, picked.days); m.price = price; }
+          if (campSub) { campSub.durationLabel = picked.label; campSub.totalClasses = campClassCount(picked.days); campSub.start = campSub.start || start; campSub.end = winterWindowEnd(campSport, start) || campEndDate(start, picked.days); }
+          if (isCampSport(m.sport)) { m.expiryDate = winterWindowEnd(campSport, start) || campEndDate(start, picked.days); m.price = price; }
         }
         // Update or create the camp invoice so the outstanding balance reflects.
         let inv = campInv;
@@ -8654,7 +8655,7 @@ PAGES.renewaldetail = (main) => {
       const sub = subFor(m, e.sport);
       const start = (sub && sub.start) || e.start || m.startDate || null;
       let end = (sub && sub.end) || null;
-      if (!end && start) { const _v = parseInt(e.validity || DEFAULT_VALIDITY); end = (isCampSport(e.sport) && typeof campEndDate === 'function') ? campEndDate(start, _v) : addDays(start, _v); }
+      if (!end && start) { const _v = parseInt(e.validity || DEFAULT_VALIDITY); end = (isCampSport(e.sport) && typeof campEndDate === 'function') ? (winterWindowEnd(e.sport, start) || campEndDate(start, _v)) : addDays(start, _v); }
       if (!end) end = m.expiryDate || null;
       rows.push({ m, sport: e.sport || '—', start, end, price: parseFloat(e.price) || 0 });
     }
@@ -10415,7 +10416,7 @@ function _campValidityFixes() {
       if (!isCampSport((s.activity || '')) || !s.start) continue;
       const classes = (typeof subClassLimit === 'function') ? subClassLimit(s) : (parseInt(s.totalClasses) || 0);
       if (!(classes > 0)) continue;
-      const correct = (typeof campEndDateFromClasses === 'function') ? campEndDateFromClasses(s.start, classes) : null;
+      const correct = (typeof campEndDateFromClasses === 'function') ? (winterWindowEnd(s.activity, s.start) || campEndDateFromClasses(s.start, classes)) : null;
       if (correct && String(s.end || '') !== String(correct)) {
         out.push({ mid: m.id, member: m, name: m.name || ('#' + m.id), sub: s, start: s.start, oldEnd: s.end || null, newEnd: correct, classes });
       }
@@ -12419,7 +12420,6 @@ PAGES.swimgroups = (main) => {
       <div><h1>👥 ${t('Groups', 'المجموعات')}</h1>
         <div class="subtitle">${t('Every subscriber belongs to a group for each sport he takes. Pick a sport, make groups, drag subscribers in, link the group to its classes.', 'كل مشترك في مجموعة لكل رياضة بياخدها. اختر الرياضة، اعمل مجموعات، اسحب المشتركين، واربط المجموعة بحصصها.')}</div></div>
       <div class="topbar-actions">
-        <button class="btn ghost" id="swim-auto" title="${t('Split the subscribers without a group into new groups', 'وزّع المشتركين اللي بدون مجموعة على مجموعات جديدة')}">✨ ${t('Auto-group', 'توزيع تلقائي')}</button>
         <button class="btn primary" id="swim-add">＋ ${t('New group', 'مجموعة جديدة')}</button>
       </div>
     </div>
@@ -12517,7 +12517,6 @@ PAGES.swimgroups = (main) => {
 
   // ── Toolbar ──
   document.getElementById('swim-add')?.addEventListener('click', () => window._swimAddGroup());
-  document.getElementById('swim-auto')?.addEventListener('click', () => window._swimAuto());
 };
 
 // ── Group operations (persist + re-render) ──
@@ -26124,7 +26123,7 @@ PAGES.sports = (main) => {
       <div class="card-header">
         <div>
           <div class="card-title">❄️ Winter Camp Pricing</div>
-          <div class="card-subtitle">Separate price table for the Winter Camp. Same durations, its own prices.</div>
+          <div class="card-subtitle">1 day, 1 week (5 days), 2 weeks (10 days), plus Custom days.</div>
         </div>
       </div>
       <div id="winter-prices-body" style="padding:14px"></div>
@@ -26142,7 +26141,7 @@ PAGES.sports = (main) => {
   `;
   refresh();
   refreshCampPrices('summerCampPrices', 'camp-prices-body', 'Summer Camp');
-  refreshCampPrices('winterCampPrices', 'winter-prices-body', 'Winter Camp');
+  refreshCampPrices('winterCampTiers', 'winter-prices-body', 'Winter Camp');
   refreshCampPrices('autumnCampPrices', 'autumn-prices-body', 'Autumn Camp');   // v6.807
 
   function refreshCampPrices(KEY, BODY_ID, CAMP_NAME) {
@@ -26194,7 +26193,7 @@ PAGES.sports = (main) => {
     $('#' + P + 'reset').addEventListener('click', () => {
   if (currentRole() !== 'admin') { toast(t('Prices are for the admin only', 'الأسعار للمسؤول فقط'), 'error'); return; }
       if (!confirm(`Reset ${CAMP_NAME} prices to the original defaults?`)) return;
-      state.settings[KEY] = [
+      state.settings[KEY] = KEY === 'winterCampTiers' ? DEFAULT_WINTER_CAMP_PRICES.map(p => ({ ...p })) : [
         { label: '1 day',    days: 1,  price: 175  },
         { label: '1 week',   days: 7,  price: 650  },
         { label: '1 month',  days: 30, price: 1750 },
@@ -31927,7 +31926,7 @@ window.addRenewal = function(memberId, opts) {   // opts.start / opts.sport (v6.
       const cls = parseInt((document.getElementById('rn-classes') || {}).value) || 0;
       // Recover the sold duration's day-count from the class count, then end-date it.
       const priceRow = (DEFAULT_SUMMER_CAMP_PRICES || []).find(p => campClassCount(p.days) === cls);
-      auto = priceRow ? campEndDate(startEl.value, priceRow.days) : addDays(startEl.value, v);
+      auto = winterWindowEnd(actEl3.value, startEl.value) || (priceRow ? campEndDate(startEl.value, priceRow.days) : addDays(startEl.value, v));
     } else {
       auto = addDays(startEl.value, v);
     }
@@ -36293,10 +36292,10 @@ window.convertTrialToMember = function(id) {
         if (price <= 0) { toast('Price must be > 0', 'error'); return; }
 
         // Camp end = the Nth camp-day (its class-day count, Sun–Thu); trials have no preset window. (v6.458)
-        const end = isCampSport(sport)
+        const end = winterWindowEnd(sport, start) || (isCampSport(sport)
           ? ((typeof campEndDateFromClasses === 'function' && classes > 0) ? campEndDateFromClasses(start, classes)
              : (typeof campEndDate === 'function' ? campEndDate(start, validity) : addDays(start, validity)))
-          : addDays(start, validity);
+          : addDays(start, validity));
         const monthKey = start.slice(0, 7);
         const ref = nextInvoiceRef();
         const _sid = 's' + Date.now();
