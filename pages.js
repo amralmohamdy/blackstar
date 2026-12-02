@@ -23442,6 +23442,7 @@ window._salAddPay = function(coachId, monthKey) {
     parts = [{ method: (($('#sp-add-method') || {}).value) || 'cash', amount }];
   }
   const rec = _salEnsureRec(coachId, monthKey, target, settle);
+  if (rec.lateIncluded == null && !(rec.payments || []).length) rec.lateIncluded = (computeMonthlyPay(coachId, monthKey) || {}).lateIn || 0;   // v6.1168
   if (!Array.isArray(state.expenses)) state.expenses = [];
   const verify = [{ collection: 'salaries', id: rec.id }];
   let totalPaid = 0;
