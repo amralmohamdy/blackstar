@@ -601,6 +601,19 @@ window.coachTargetDetail = function(coachId, ym) {
 };
 
 // ─── DASHBOARD ──────────────────────────────────────────────────
+// v6.1185 — a merged invoice: a payment stays on the line(s) of the invoice it was made on (found by its pid)
+function mergedPaymentLines(inv, p) {
+  if (!p || !p.pid || !inv.lineItems) return null;
+  const src = (state.invoices || []).find(x => x && x.deleted && x.mergedInto === inv.id && (x.payments || []).some(q => q && q.pid === p.pid));
+  if (!src) return null;
+  const left = inv.lineItems.slice(), found = [];
+  for (const w of ((src.lineItems || []).length ? src.lineItems : [{ sport: null, price: src.amount }])) {
+    const i = left.findIndex(l => l && (l.sport || null) === (w.sport || null) && Math.abs((Number(l.price) || 0) - (Number(w.price) || 0)) < 0.005);
+    if (i < 0) return null;   // the lines were edited since → split by price share as before
+    found.push(left.splice(i, 1)[0]);
+  }
+  return found;
+}
 // v6.670 — every payment dated one of `days`, split across the invoice lines by price share, each part tagged with the month its line is
 // BILLED in (lineBillMonth) — "which month does this money belong to". Rows: { day, inv, p, amt, bill }.
 function paymentsByBillMonth(days) {
@@ -614,8 +627,8 @@ function paymentsByBillMonth(days) {
       if (days.indexOf(day) < 0) continue;
       const amt = Number(p.amount) || 0; if (!amt) continue;
       if (lis && total > 0) {
-        const parts = {};
-        for (const l of lis) { const pr = Math.max(0, Number(l && l.price) || 0); if (!pr) continue; const bm = String(lineBillMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7); parts[bm] = (parts[bm] || 0) + amt * pr / total; }
+        const parts = {}, own = mergedPaymentLines(inv, p), use = own || lis, of = own ? own.reduce((a, l) => a + Math.max(0, Number(l.price) || 0), 0) || total : total;
+        for (const l of use) { const pr = Math.max(0, Number(l && l.price) || 0); if (!pr) continue; const bm = String(lineBillMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7); parts[bm] = (parts[bm] || 0) + amt * pr / of; }
         for (const bm of Object.keys(parts)) rows.push({ day, inv, p, amt: Math.round(parts[bm] * 100) / 100, bill: bm });
       } else rows.push({ day, inv, p, amt, bill: String(invoiceBillMonth(inv) || '').slice(0, 7) });
     }
@@ -635,8 +648,8 @@ function _paymentsByRevenueMonth(dayOk, billOk) {
       if (!day || !dayOk(day)) continue;
       const amt = Number(p.amount) || 0; if (!amt) continue;
       if (lis && total > 0) {
-        const parts = {}, sp = {};
-        for (const l of lis) { const pr = Math.max(0, Number(l && l.price) || 0); if (!pr) continue; const bm = String(lineRevenueMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7); parts[bm] = (parts[bm] || 0) + amt * pr / total; if (l.sport) (sp[bm] = sp[bm] || []).push(l.sport); }
+        const parts = {}, sp = {}, own = mergedPaymentLines(inv, p), use = own || lis, of = own ? own.reduce((a, l) => a + Math.max(0, Number(l.price) || 0), 0) || total : total;
+        for (const l of use) { const pr = Math.max(0, Number(l && l.price) || 0); if (!pr) continue; const bm = String(lineRevenueMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7); parts[bm] = (parts[bm] || 0) + amt * pr / of; if (l.sport) (sp[bm] = sp[bm] || []).push(l.sport); }
         for (const bm of Object.keys(parts)) if (billOk(bm)) rows.push({ day, inv, p, amt: Math.round(parts[bm] * 100) / 100, bill: bm, sport: [...new Set(sp[bm] || [])].join(', ') });
       } else { const bm = String(invoiceBillMonth(inv) || '').slice(0, 7); if (billOk(bm)) rows.push({ day, inv, p, amt, bill: bm, sport: inv.sport || inv.category || '' }); }
     }
