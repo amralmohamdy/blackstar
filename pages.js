@@ -20405,20 +20405,36 @@ function ownerCash() {
   const deposited = r2(deposits.reduce((a, d) => a + (Number(d.amount) || 0), 0));
   return { collected, deposited, balance: r2(collected - deposited), deposits };
 }
-window.openOwnerDepositModal = function () {
+// the month whose money a deposit is (may differ from the deposit date)
+const depositMonth = d => d.ym || String(d.date || '').slice(0, 7);
+// v6.1184 — this month's cash still with the owner: its collections minus its deposits (null before Dec 2026)
+function monthRecBag(ym) {
+  if (ym < OWNER_CASH_FROM.slice(0, 7)) return null;
+  const col = (state.expenses || []).filter(e => e && !e.deleted && e.category === CASH_COLLECTION_CATEGORY && String(e.date || (e.month ? e.month + '-01' : '')).slice(0, 7) === ym && String(e.date || ym + '-01') >= OWNER_CASH_FROM).reduce((a, e) => a + (Number(e.amount) || 0), 0);
+  const dep = ownerCash().deposits.filter(d => depositMonth(d) === ym).reduce((a, d) => a + (Number(d.amount) || 0), 0);
+  return Math.round((col - dep) * 100) / 100;
+}
+window.openOwnerDepositModal = function (id) {
   if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
-  const have = ownerCash().balance;
+  const ex = id ? ((state.settings && state.settings.ownerBankDeposits) || []).find(x => x.id === id) : null;
+  const shown = state.route === 'monthrec' ? monthRecSelected() : (window._ccFilter && window._ccFilter.month);
+  const forYm = ex ? depositMonth(ex) : (shown && shown !== 'all' && shown >= OWNER_CASH_FROM.slice(0, 7) ? shown : TODAY.slice(0, 7));
+  const have = Math.round(((monthRecBag(forYm) || 0) + (ex ? Number(ex.amount) || 0 : 0)) * 100) / 100;
+  const months = []; for (let m = TODAY.slice(0, 7); m >= OWNER_CASH_FROM.slice(0, 7); m = _salPrevMonth(m)) months.push(m);
   showModal({
-    title: '🏦 ' + t('Deposit to bank', 'إيداع في البنك'),
-    body: `<div style="margin-bottom:12px;font-size:13px">💼 ${t('Cash with me now', 'الكاش اللي معايا الآن')}: <b>${fmtMoney(have)}</b></div>
+    title: ex ? '✏️ ' + t('Edit bank deposit', 'تعديل إيداع البنك') : '🏦 ' + t('Deposit to bank', 'إيداع في البنك'),
+    body: `<div style="margin-bottom:12px;font-size:13px">💼 ${t('Cash with me', 'الكاش اللي معايا')} · ${fmtMonth(forYm)}: <b>${fmtMoney(have)}</b></div>
       <div class="form-row">
-        <div class="field"><label>${t('Amount (QAR)', 'المبلغ (ر.ق)')}</label><input id="od-amt" type="number" min="0" step="0.01" value="${have > 0 ? have : ''}" /></div>
-        <div class="field"><label>${t('Date', 'التاريخ')}</label><input id="od-date" type="date" value="${TODAY}" max="${TODAY}" /></div>
+        <div class="field"><label>${t('Amount (QAR)', 'المبلغ (ر.ق)')}</label><input id="od-amt" type="number" min="0" step="0.01" value="${ex ? ex.amount : (have > 0 ? have : '')}" /></div>
+        <div class="field"><label>${t('Date', 'التاريخ')}</label><input id="od-date" type="date" value="${ex ? ex.date : TODAY}" max="${TODAY}" /></div>
       </div>
-      <div class="field"><label>${t('Notes (optional)', 'ملاحظات (اختياري)')}</label><input id="od-note" type="text" /></div>`,
+      <div class="form-row">
+        <div class="field"><label>${t('Money of month', 'فلوس شهر')}</label><select id="od-ym">${months.map(m => `<option value="${m}" ${m === forYm ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('Notes (optional)', 'ملاحظات (اختياري)')}</label><input id="od-note" type="text" value="${ex ? escapeHtml(ex.note || '') : ''}" /></div>
+      </div>`,
     actions: [
       { label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal },
-      { label: '🏦 ' + t('Record', 'تسجيل'), class: 'btn primary', onclick: () => {
+      { label: ex ? t('Save', 'حفظ') : '🏦 ' + t('Record', 'تسجيل'), class: 'btn primary', onclick: () => {
         const amount = parseFloat($('#od-amt').value) || 0;
         if (amount <= 0) { toast(t('Enter an amount greater than 0', 'أدخل مبلغاً أكبر من 0'), 'error'); return; }
         const date = $('#od-date').value || TODAY;
@@ -20426,8 +20442,10 @@ window.openOwnerDepositModal = function () {
         if (date < OWNER_CASH_FROM) { toast(t('Cash with me is counted from 1 Dec 2026', 'رصيد الكاش محسوب من 1 ديسمبر 2026'), 'error'); return; }
         if (amount > have + 0.005 && !confirm(t(`You have ${fmtMoney(have)} and you are depositing ${fmtMoney(amount)}. Record it anyway?`, `معاك ${fmtMoney(have)} وبتودع ${fmtMoney(amount)}. تسجّله رغم ذلك؟`))) return;
         if (!state.settings) state.settings = {};
-        state.settings.ownerBankDeposits = (state.settings.ownerBankDeposits || []).concat({ id: 'bd_' + Date.now(), date, amount, note: ($('#od-note').value || '').trim(), at: new Date().toISOString() });
-        if (typeof audit === 'function') audit('cash.bank_deposit', 'cashcollection', 'Deposited to bank ' + fmt(amount) + ' QAR');
+        const row = { id: ex ? ex.id : 'bd_' + Date.now(), date, amount, ym: $('#od-ym').value || date.slice(0, 7), note: ($('#od-note').value || '').trim(), at: ex ? ex.at : new Date().toISOString() };
+        const list = state.settings.ownerBankDeposits || [];
+        state.settings.ownerBankDeposits = ex ? list.map(x => x.id === ex.id ? row : x) : list.concat(row);
+        if (typeof audit === 'function') audit(ex ? 'cash.bank_deposit_edit' : 'cash.bank_deposit', 'cashcollection', (ex ? 'Edited bank deposit ' + fmt(ex.amount) + ' → ' : 'Deposited to bank ') + fmt(amount) + ' QAR');
         closeModal(); render();
         confirmSaved('✓ ' + t('Deposit recorded', 'تم تسجيل الإيداع'));
       } },
@@ -20443,17 +20461,27 @@ window.deleteOwnerDeposit = function (id) {
   render();
   confirmSaved(t('Deposit deleted', 'تم حذف الإيداع'));
 };
-function ownerCashCard() {
-  const o = ownerCash();
-  const rows = o.deposits.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="text-mute">${escapeHtml(d.note || '—')}</td><td class="text-right num font-bold">${fmtMoney(d.amount)}</td><td class="text-right"><button class="btn ghost sm" onclick="deleteOwnerDeposit('${d.id}')">🗑</button></td></tr>`).join('');
+function ownerCashCard(ym) {
+  const o = ownerCash(), first = OWNER_CASH_FROM.slice(0, 7);
+  const monthsWith = [...new Set([TODAY.slice(0, 7)].concat((state.expenses || []).filter(e => e && !e.deleted && e.category === CASH_COLLECTION_CATEGORY).map(e => String(e.date || e.month || '').slice(0, 7)), o.deposits.map(depositMonth)))].filter(m => m >= first).sort().reverse();
+  const sum = (m) => { const dep = o.deposits.filter(d => depositMonth(d) === m), deposited = Math.round(dep.reduce((x, d) => x + (Number(d.amount) || 0), 0) * 100) / 100, balance = monthRecBag(m); return { dep, deposited, balance, collected: Math.round((balance + deposited) * 100) / 100 }; };
+  const color = v => v < 0 ? 'var(--red)' : 'var(--green)';
+  if (ym === 'all') {   // every month on its own line, never one mixed figure
+    return `<div class="card" style="margin-bottom:16px"><div class="font-bold" style="margin-bottom:8px">💼 ${t('Cash with me — month by month', 'الكاش اللي معايا — كل شهر لوحده')}</div>
+      <table class="data-table" style="width:100%"><thead><tr><th>${t('Month', 'الشهر')}</th><th class="text-right">${t('Collected', 'المحصّل')}</th><th class="text-right">${t('Deposited', 'المودع')}</th><th class="text-right">${t('With me', 'معايا')}</th></tr></thead>
+      <tbody>${monthsWith.map(m => { const x = sum(m); return `<tr style="cursor:pointer" onclick="window._ccFilter.month='${m}';render()"><td>${fmtMonth(m)}</td><td class="text-right num">${fmtMoney(x.collected)}</td><td class="text-right num">${fmtMoney(x.deposited)}</td><td class="text-right num font-bold" style="color:${color(x.balance)}">${fmtMoney(x.balance)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  }
+  if (ym < first) return '';
+  const x = sum(ym);
+  const rows = x.dep.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="text-mute">${escapeHtml(d.note || '—')}</td><td class="text-right num font-bold">${fmtMoney(d.amount)}</td><td class="text-right" style="white-space:nowrap"><button class="btn ghost sm" onclick="openOwnerDepositModal('${d.id}')">✏️</button> <button class="btn ghost sm" onclick="deleteOwnerDeposit('${d.id}')">🗑</button></td></tr>`).join('');
   return `<div class="card" style="margin-bottom:16px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-      <div><div class="text-mute" style="font-size:12px;font-weight:700">💼 ${t('Cash with me', 'الكاش اللي معايا')}</div>
-        <div class="num" style="font-size:34px;font-weight:800;color:${o.balance < 0 ? 'var(--red)' : 'var(--green)'}">${fmtMoney(o.balance)}</div>
-        <div class="text-mute" style="font-size:12px">${t('Collected since 1 Dec', 'المحصّل من 1 ديسمبر')} <b>${fmtMoney(o.collected)}</b> − ${t('deposited', 'المودع')} <b>${fmtMoney(o.deposited)}</b></div></div>
+      <div><div class="text-mute" style="font-size:12px;font-weight:700">💼 ${t('Cash with me', 'الكاش اللي معايا')} · ${fmtMonth(ym)}</div>
+        <div class="num" style="font-size:34px;font-weight:800;color:${color(x.balance)}">${fmtMoney(x.balance)}</div>
+        <div class="text-mute" style="font-size:12px">${t('Collected this month', 'المحصّل هذا الشهر')} <b>${fmtMoney(x.collected)}</b> − ${t('deposited', 'المودع')} <b>${fmtMoney(x.deposited)}</b></div></div>
       <button class="btn primary" onclick="openOwnerDepositModal()">🏦 ${t('Deposit to bank', 'إيداع في البنك')}</button>
     </div>
-    ${rows ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">${t('Bank deposits', 'إيداعات البنك')} (${o.deposits.length})</summary><table class="data-table" style="width:100%;margin-top:8px"><tbody>${rows}</tbody></table></details>` : ''}
+    ${rows ? `<details style="margin-top:10px" open><summary style="cursor:pointer;font-weight:700">${t('Bank deposits', 'إيداعات البنك')} (${x.dep.length})</summary><table class="data-table" style="width:100%;margin-top:8px"><tbody>${rows}</tbody></table></details>` : ''}
   </div>`;
 }
 
@@ -21005,9 +21033,10 @@ function monthRecCompute(ym, bankOverride, cashOverride) {
   const dueOlder = r2(Object.keys(byMonth).filter(k => k < ym).reduce((x, k) => x + byMonth[k], 0));
   const revenueAdj = r2(revenue - early + advance - late);
   const have = cash != null && bank != null && isFinite(bank);
-  const total = r2((cash || 0) + dueUsed + expenses + (have ? bank : 0)), diff = r2(revenueAdj - total);
-  const bankExpected = cash != null ? r2(revenueAdj - cash - dueUsed - expenses) : null;   // v6.893 — what the bank SHOULD hold for the four boxes to equal revenue
-  return { ym, past, late, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
+  const bag = monthRecBag(ym);
+  const total = r2((cash || 0) + (bag || 0) + dueUsed + expenses + (have ? bank : 0)), diff = r2(revenueAdj - total);
+  const bankExpected = cash != null ? r2(revenueAdj - cash - (bag || 0) - dueUsed - expenses) : null;   // v6.893 — what the bank SHOULD hold for the four boxes to equal revenue
+  return { ym, past, late, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, bag, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
 }
 window._mrDueDetail = function () {
   const ym = monthRecSelected(), R = monthRecCompute(ym), money = n => fmt(Math.round(n * 100) / 100), all = R.dueAllMode;
@@ -21050,7 +21079,7 @@ window._mrReconcile = function (checkpoint) {
   if (R.cash == null) { toast(R.past ? t('Type the cash in hand of that month', 'اكتب النقد في الصندوق لذلك الشهر') : t('Record a cash count first (Cash in Hand)', 'سجّل جرد النقد أولاً (النقد في الصندوق)'), 'error'); render(); return; }
   if (checkpoint === true) {   // v6.728 — keep a dated record of these figures
     if (!Array.isArray(state.settings.monthRecCheckpoints)) state.settings.monthRecCheckpoints = [];
-    state.settings.monthRecCheckpoints.push({ id: Date.now(), ym, at: new Date().toISOString(), by: (typeof currentUserName === 'function') ? currentUserName() : '', cash: R.cash, due: R.due, expenses: R.expenses, citadel: R.citadel, bank: R.bank, total: R.total, revenue: R.revenue, diff: R.diff, match: R.match });
+    state.settings.monthRecCheckpoints.push({ id: Date.now(), ym, at: new Date().toISOString(), by: (typeof currentUserName === 'function') ? currentUserName() : '', cash: R.cash, bag: R.bag, due: R.due, expenses: R.expenses, citadel: R.citadel, bank: R.bank, total: R.total, revenue: R.revenue, diff: R.diff, match: R.match });
     if (typeof audit === 'function') audit('month.checkpoint', 'month:' + ym, 'Month reconciliation checkpoint ' + ym + ': ' + (R.match ? 'matched' : 'difference ' + fmt(R.diff)) + ' · bank ' + fmt(R.bank));
     save();
     if (!R.match) toast('💾 ' + t('Checkpoint saved — difference ', 'تم حفظ نقطة التحقق — الفرق ') + fmt(Math.abs(R.diff)) + ' QAR', 'info');
@@ -21061,7 +21090,7 @@ window._mrReconcile = function (checkpoint) {
       title: '✅ ' + t('Month reconciled', 'تمت تسوية الشهر'),
       body: '<div style="text-align:center;padding:10px 0"><div style="font-size:54px;line-height:1">✅</div>' +
         '<div style="font-size:18px;font-weight:800;color:var(--green);margin-top:10px">' + t('Everything matches', 'كل شيء متطابق') + ' · ' + fmtMonth(ym) + '</div>' +
-        '<div style="font-size:13px;color:var(--text-mute);margin-top:10px;line-height:1.8">' + t('Cash in hand', 'النقد في الصندوق') + ' ' + fmt(R.cash) + ' + ' + t('Due', 'المستحق') + ' ' + fmt(R.due) + ' + ' + t('Expenses', 'المصروفات') + ' ' + fmt(R.expenses) + ' + ' + t('Bank', 'البنك') + ' ' + fmt(R.bank) + '<br><b>= ' + fmt(R.total) + ' QAR</b> = ' + t('revenue', 'الإيراد') + ' ' + fmt(R.revenue) + ' QAR</div></div>',
+        '<div style="font-size:13px;color:var(--text-mute);margin-top:10px;line-height:1.8">' + t('Cash in hand', 'النقد في الصندوق') + ' ' + fmt(R.cash) + (R.bag != null ? ' + ' + t('With me', 'معايا') + ' ' + fmt(R.bag) : '') + ' + ' + t('Due', 'المستحق') + ' ' + fmt(R.due) + ' + ' + t('Expenses', 'المصروفات') + ' ' + fmt(R.expenses) + ' + ' + t('Bank', 'البنك') + ' ' + fmt(R.bank) + '<br><b>= ' + fmt(R.total) + ' QAR</b> = ' + t('revenue', 'الإيراد') + ' ' + fmt(R.revenue) + ' QAR</div></div>',
       actions: [{ label: t('Close', 'إغلاق'), class: 'btn primary', onclick: closeModal }],
     });
   } else if (checkpoint !== true) toast(t('Not matched — difference ', 'غير متطابق — الفرق ') + fmt(Math.abs(R.diff)) + ' QAR', 'error');
@@ -21082,7 +21111,7 @@ window._mrApplyCheckpointEdit = function (id, cash, bank) {
   const c = ((state.settings && state.settings.monthRecCheckpoints) || []).find(x => x.id === id);
   if (!c || !isFinite(cash) || !isFinite(bank)) { toast(t('Type both numbers', 'اكتب الرقمين'), 'error'); return false; }
   const r2 = x => Math.round(x * 100) / 100, target = r2(Number(c.total) + Number(c.diff)), was = { cash: c.cash, bank: c.bank };
-  c.cash = r2(cash); c.bank = r2(bank); c.total = r2(c.cash + Number(c.due) + Number(c.expenses) + c.bank);
+  c.cash = r2(cash); c.bank = r2(bank); c.total = r2(c.cash + (Number(c.bag) || 0) + Number(c.due) + Number(c.expenses) + c.bank);
   c.diff = r2(target - c.total); c.match = Math.abs(c.diff) < 1;
   c.editedAt = new Date().toISOString(); c.editedBy = (typeof currentUserName === 'function') ? currentUserName() : '';
   if (typeof audit === 'function') audit('month.checkpoint.edit', 'month:' + c.ym, 'Edited checkpoint ' + c.ym + ': cash ' + was.cash + ' → ' + c.cash + ', bank ' + was.bank + ' → ' + c.bank);
@@ -21156,6 +21185,7 @@ function monthRecCheckpointsHtml() {
         '<div id="mr-body-' + c.id + '" style="' + (isOpen ? '' : 'display:none') + '">' +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:10px">' +
           mini('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), c.cash) +
+          (c.bag != null ? mini('linear-gradient(135deg,#8b5cf6,#6d28d9)', '💼', t('Cash with me', 'الكاش اللي معايا'), c.bag) : '') +
           mini('linear-gradient(135deg,#f59e0b,#c2410c)', '📋', t('Due', 'المستحق'), c.due) +
           mini('linear-gradient(135deg,#ef4444,#9f1239)', '💸', t('Expenses', 'المصروفات'), c.expenses) +
           mini('linear-gradient(135deg,#3b82f6,#4338ca)', '🏦', t('Cash in bank', 'الرصيد البنكي'), c.bank) +
@@ -21191,17 +21221,18 @@ PAGES.monthrec = (main) => {
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px">' +
       (R.past ? box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), inp('mr-cash', R.cash), t('end of that month — type or correct it', 'آخر ذلك الشهر — اكتبه أو عدّله')) :
         box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), R.cash == null ? '—' : money(R.cash) + ' <span style="font-size:13px;font-weight:600">QAR</span>', R.cash == null ? t('no cash count yet — tap to record one', 'لا يوجد جرد بعد — اضغط لتسجيله') : t('live drawer: last count + cash since · tap to open', 'الصندوق الحالي: آخر جرد + النقد منذ ذلك · اضغط للفتح'), 'cashinhand')) +
+      (R.bag == null ? '' : box('linear-gradient(135deg,#8b5cf6,#6d28d9)', '💼', t('Cash with me', 'الكاش اللي معايا'), money(R.bag) + ' <span style="font-size:13px;font-weight:600">QAR</span>', t('collected this month, not yet in the bank · tap to open', 'المحصّل هذا الشهر ولم يودع في البنك · اضغط للفتح') + '<div style="margin-top:8px"><button class="btn sm" style="background:#fff;color:#6d28d9;font-weight:800" onclick="event.stopPropagation();openOwnerDepositModal()">🏦 ' + t('Deposit to bank', 'إيداع في البنك') + '</button></div>', 'cashcollection')) +
       box('linear-gradient(135deg,#f59e0b,#c2410c)', '📋', R.dueAllMode ? t('Due · all months', 'المستحق · كل الأشهر') : t('Due this month', 'المستحق هذا الشهر'), money(R.due) + ' <span style="font-size:13px;font-weight:600">QAR</span>', (R.dueAllMode ? t('every unpaid invoice, all months', 'كل الفواتير غير المدفوعة، كل الأشهر') + ' · ' + t('this month', 'هذا الشهر') + ' ' + money(R.dueMonth) + ' + ' + t('older', 'الأقدم') + ' ' + money(Math.max(0, R.dueAll - R.dueMonth)) : t('billed THIS month, not yet collected', 'مفوتر هذا الشهر ولم يُحصّل بعد')) + (!R.dueAllMode && R.dueOlder > 0.5 ? ' · ' + t('older unpaid (not counted)', 'أقدم غير مدفوع (غير محتسب)') + ' ' + money(R.dueOlder) : '') + ' · ' + t('members', 'أعضاء') + ' ' + money(R.dueMem) + (R.dueOth > 0.5 ? ' + ' + t('rentals / others', 'إيجارات / أخرى') + ' ' + money(R.dueOth) : '') + ' · ' + t('tap for the list', 'اضغط للقائمة'), 'js:_mrDueDetail()') +
       box('linear-gradient(135deg,#ef4444,#9f1239)', '💸', t('Expenses', 'المصروفات'), money(R.expenses) + ' <span style="font-size:13px;font-weight:600">QAR</span>', t('all expenses + bank commission + salary payments', 'كل المصروفات + عمولة البنك + دفعات الرواتب') + (R.citadel ? ' · ' + t('Citadel share', 'حصة سيتاديل') + ' ' + money(R.citadel) + ' ' + t('not counted', 'غير محتسبة') : '') + ' · ' + t('tap to open', 'اضغط للفتح'), 'expenses') +
       box('linear-gradient(135deg,#3b82f6,#4338ca)', '🏦', t('Cash in bank', 'الرصيد البنكي'), inp('mr-bank', R.bank), t('type the bank balance by hand', 'اكتب رصيد البنك يدوياً') + (R.bankExpected != null ? '<div style="margin-top:6px;font-weight:700;font-size:12px;cursor:pointer" onclick="event.stopPropagation();var e=document.getElementById(\'mr-bank\');e.value=' + R.bankExpected + ';_mrShow()" title="' + t('Tap to use this number', 'اضغط لاستخدام هذا الرقم') + '">🎯 ' + t('Expected in bank', 'المتوقع في البنك') + ': ' + money(R.bankExpected) + ' QAR</div>' : '')) +
     '</div>' +
     '<div id="mr-band" style="background:' + bandBg + ';color:#fff;border-radius:16px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.18)">' +
-      '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Sum of the four boxes', 'مجموع الصناديق الأربعة') + '</div><div id="mr-total" style="font-size:26px;font-weight:800">' + (R.have ? money(R.total) : '—') + '</div></div>' +
+      '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + (R.bag == null ? t('Sum of the four boxes', 'مجموع الصناديق الأربعة') : t('Sum of the five boxes', 'مجموع الصناديق الخمسة')) + '</div><div id="mr-total" style="font-size:26px;font-weight:800">' + (R.have ? money(R.total) : '—') + '</div></div>' +
       '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Total revenue', 'إجمالي الإيراد') + ' · ' + fmtMonth(ym) + '</div><div style="font-size:26px;font-weight:800">' + money(R.revenue) + '</div>' + ((R.early || R.advance || R.late) ? '<div style="font-size:11px;opacity:.92;line-height:1.5;margin-top:4px">' + (R.early ? '− ' + money(R.early) + ' ' + t('received in earlier months', 'استُلمت في أشهر سابقة') : '') + (R.early && R.advance ? ' · ' : '') + (R.advance ? '+ ' + money(R.advance) + ' ' + t('received now for later months', 'استُلمت الآن عن أشهر لاحقة') : '') + (R.late ? ' · − ' + money(R.late) + ' ' + t('received after the month', 'استُلمت بعد الشهر') : '') + ' = <b>' + money(R.revenueAdj) + '</b> ' + t('to account for', 'المطلوب تغطيته') + '</div>' : '') + '</div>' +
       '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Difference', 'الفرق') + '</div><div id="mr-diff" style="font-size:26px;font-weight:800">' + (R.have ? (R.match ? '✓ ' + t('Matched', 'متطابق') : (R.diff > 0 ? '▲ ' : '▼ ') + money(Math.abs(R.diff))) : '—') + '</div></div>' +
     '</div>' +
     (settled ? '<div class="card" style="margin-top:12px;padding:12px 16px;border-inline-start:4px solid #16a34a">🤝 <b>' + t('Settled', 'تمت تسوية الفرق') + '</b> · ' + fmtDate(settled.at.slice(0, 10)) + (settled.by ? ' · ' + escapeHtml(settled.by) : '') + ' · ' + t('difference', 'الفرق') + ' ' + money(settled.diff) + ' — ' + escapeHtml(settled.note) + '</div>' : '') +
-    '<div class="text-mute" style="font-size:11px;line-height:1.6;margin-top:12px">' + t('Cash in hand + Due + Expenses + Cash in bank = Total revenue. Revenue and due are the Dashboard figures. Money received in an earlier month for this month’s packages is taken off, and money received this month for later months is added, so the bank figure is never mixed with another month. A gap of less than 1 QAR counts as matched.', 'النقد في الصندوق + المستحق + المصروفات + الرصيد البنكي = إجمالي الإيراد. الإيراد والمستحق هما أرقام لوحة التحكم. الفلوس المستلمة في شهر سابق عن باقات هذا الشهر تُخصم، والمستلمة هذا الشهر عن أشهر لاحقة تُضاف، فلا يختلط رقم البنك بشهر آخر. فرق أقل من ريال يُعدّ متطابقاً.') + '</div>' +
+    '<div class="text-mute" style="font-size:11px;line-height:1.6;margin-top:12px">' + (R.bag != null ? t('Cash with me is included in the sum. ', 'الكاش اللي معايا ضمن المجموع. ') : '') + t('Cash in hand + Due + Expenses + Cash in bank = Total revenue. Revenue and due are the Dashboard figures. Money received in an earlier month for this month’s packages is taken off, and money received this month for later months is added, so the bank figure is never mixed with another month. A gap of less than 1 QAR counts as matched.', 'النقد في الصندوق + المستحق + المصروفات + الرصيد البنكي = إجمالي الإيراد. الإيراد والمستحق هما أرقام لوحة التحكم. الفلوس المستلمة في شهر سابق عن باقات هذا الشهر تُخصم، والمستلمة هذا الشهر عن أشهر لاحقة تُضاف، فلا يختلط رقم البنك بشهر آخر. فرق أقل من ريال يُعدّ متطابقاً.') + '</div>' +
     monthRecCheckpointsHtml();
 };
 
@@ -21545,7 +21576,7 @@ PAGES.attention = (main) => {
       t('Stock at or below each product alert level.', 'المخزون عند أو أقل من حد التنبيه للمنتج.'))}`;
 };
 PAGES.cashcollection = (main) => {
-  if (window._ccFilter == null) window._ccFilter = { month: 'all', search: '' };
+  if (window._ccFilter == null) window._ccFilter = { month: currentMonth(), search: '' };
   const f = window._ccFilter;
 
   const all = (state.expenses || [])
@@ -21555,7 +21586,7 @@ PAGES.cashcollection = (main) => {
     .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
   // Available months from the cash-collection rows only.
-  const months = [...new Set(all.map(e => e.month || (e.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  const months = [...new Set([currentMonth()].concat(all.map(e => e.month || (e.date || '').slice(0, 7))).filter(Boolean))].sort().reverse();
   const list = all.filter(e => {
     if (f.month !== 'all' && (e.month || (e.date || '').slice(0, 7)) !== f.month) return false;
     if (f.search) {
@@ -21596,7 +21627,13 @@ PAGES.cashcollection = (main) => {
       </div>
     </div>
 
-    ${isAdmin ? ownerCashCard() : ''}
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><b>📅 ${t('Month', 'الشهر')}</b>
+      <select id="cc-month" class="btn ghost">
+        <option value="all" ${f.month === 'all' ? 'selected' : ''}>${t('All months', 'كل الأشهر')}</option>
+        ${months.map(m => `<option value="${m}" ${f.month === m ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}
+      </select></div>
+
+    ${isAdmin ? ownerCashCard(f.month) : ''}
 
     ${isAdmin ? `<div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px">
       <div class="kpi" style="border-color:var(--red);background:rgba(239,68,68,.06)">
@@ -21619,11 +21656,7 @@ PAGES.cashcollection = (main) => {
     <div class="card">
       <div class="filter-bar" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">
         <input id="cc-search" class="btn ghost" type="text" placeholder="${t('Search collected-by or note…', 'ابحث بالمحصِّل أو الملاحظة…')}" value="${escapeHtml(f.search)}" style="flex:1;min-width:200px" />
-        <select id="cc-month" class="btn ghost">
-          <option value="all">${t('All months', 'كل الأشهر')}</option>
-          ${months.map(m => `<option value="${m}" ${f.month === m ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}
-        </select>
-        ${(f.search || f.month !== 'all') ? `<button class="btn ghost" id="cc-clear">✕ ${t('Clear filters', 'مسح التصفية')}</button>` : ''}
+        ${(f.search || f.month !== currentMonth()) ? `<button class="btn ghost" id="cc-clear">✕ ${t('Clear filters', 'مسح التصفية')}</button>` : ''}
       </div>
       <div class="table-wrap">
         <table>
