@@ -20396,6 +20396,67 @@ function numberToWords(num) {
 // envelope. Editing/deleting past collections is admin-only.
 const CASH_COLLECTION_CATEGORY = 'Cash collected by owner';
 
+// v6.1183 — "cash with me": owner collections from 1 Dec 2026 stay in his hand until he records a bank deposit (settings, never an expense)
+const OWNER_CASH_FROM = '2026-12-01';
+function ownerCash() {
+  const r2 = x => Math.round(x * 100) / 100;
+  const collected = r2((state.expenses || []).filter(e => e && !e.deleted && e.category === CASH_COLLECTION_CATEGORY && String(e.date || (e.month ? e.month + '-01' : '')) >= OWNER_CASH_FROM).reduce((a, e) => a + (Number(e.amount) || 0), 0));
+  const deposits = ((state.settings && state.settings.ownerBankDeposits) || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at).localeCompare(String(a.at)));
+  const deposited = r2(deposits.reduce((a, d) => a + (Number(d.amount) || 0), 0));
+  return { collected, deposited, balance: r2(collected - deposited), deposits };
+}
+window.openOwnerDepositModal = function () {
+  if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
+  const have = ownerCash().balance;
+  showModal({
+    title: '🏦 ' + t('Deposit to bank', 'إيداع في البنك'),
+    body: `<div style="margin-bottom:12px;font-size:13px">💼 ${t('Cash with me now', 'الكاش اللي معايا الآن')}: <b>${fmtMoney(have)}</b></div>
+      <div class="form-row">
+        <div class="field"><label>${t('Amount (QAR)', 'المبلغ (ر.ق)')}</label><input id="od-amt" type="number" min="0" step="0.01" value="${have > 0 ? have : ''}" /></div>
+        <div class="field"><label>${t('Date', 'التاريخ')}</label><input id="od-date" type="date" value="${TODAY}" max="${TODAY}" /></div>
+      </div>
+      <div class="field"><label>${t('Notes (optional)', 'ملاحظات (اختياري)')}</label><input id="od-note" type="text" /></div>`,
+    actions: [
+      { label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal },
+      { label: '🏦 ' + t('Record', 'تسجيل'), class: 'btn primary', onclick: () => {
+        const amount = parseFloat($('#od-amt').value) || 0;
+        if (amount <= 0) { toast(t('Enter an amount greater than 0', 'أدخل مبلغاً أكبر من 0'), 'error'); return; }
+        const date = $('#od-date').value || TODAY;
+        if (sanityDateToast(date, 'Deposit', 'الإيداع', { future: 0, past: 800 })) return;
+        if (date < OWNER_CASH_FROM) { toast(t('Cash with me is counted from 1 Dec 2026', 'رصيد الكاش محسوب من 1 ديسمبر 2026'), 'error'); return; }
+        if (amount > have + 0.005 && !confirm(t(`You have ${fmtMoney(have)} and you are depositing ${fmtMoney(amount)}. Record it anyway?`, `معاك ${fmtMoney(have)} وبتودع ${fmtMoney(amount)}. تسجّله رغم ذلك؟`))) return;
+        if (!state.settings) state.settings = {};
+        state.settings.ownerBankDeposits = (state.settings.ownerBankDeposits || []).concat({ id: 'bd_' + Date.now(), date, amount, note: ($('#od-note').value || '').trim(), at: new Date().toISOString() });
+        if (typeof audit === 'function') audit('cash.bank_deposit', 'cashcollection', 'Deposited to bank ' + fmt(amount) + ' QAR');
+        closeModal(); render();
+        confirmSaved('✓ ' + t('Deposit recorded', 'تم تسجيل الإيداع'));
+      } },
+    ],
+  });
+};
+window.deleteOwnerDeposit = function (id) {
+  if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
+  const d = ((state.settings && state.settings.ownerBankDeposits) || []).find(x => x.id === id);
+  if (!d || !confirm(t(`Delete the bank deposit of ${fmtMoney(d.amount)}?`, `حذف إيداع البنك بمبلغ ${fmtMoney(d.amount)}؟`))) return;
+  state.settings.ownerBankDeposits = state.settings.ownerBankDeposits.filter(x => x.id !== id);
+  if (typeof audit === 'function') audit('cash.bank_deposit_delete', 'cashcollection', 'Deleted bank deposit ' + fmt(d.amount) + ' QAR');
+  render();
+  confirmSaved(t('Deposit deleted', 'تم حذف الإيداع'));
+};
+function ownerCashCard() {
+  const o = ownerCash();
+  const rows = o.deposits.map(d => `<tr><td>${fmtDate(d.date)}</td><td class="text-mute">${escapeHtml(d.note || '—')}</td><td class="text-right num font-bold">${fmtMoney(d.amount)}</td><td class="text-right"><button class="btn ghost sm" onclick="deleteOwnerDeposit('${d.id}')">🗑</button></td></tr>`).join('');
+  return `<div class="card" style="margin-bottom:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div><div class="text-mute" style="font-size:12px;font-weight:700">💼 ${t('Cash with me', 'الكاش اللي معايا')}</div>
+        <div class="num" style="font-size:34px;font-weight:800;color:${o.balance < 0 ? 'var(--red)' : 'var(--green)'}">${fmtMoney(o.balance)}</div>
+        <div class="text-mute" style="font-size:12px">${t('Collected since 1 Dec', 'المحصّل من 1 ديسمبر')} <b>${fmtMoney(o.collected)}</b> − ${t('deposited', 'المودع')} <b>${fmtMoney(o.deposited)}</b></div></div>
+      <button class="btn primary" onclick="openOwnerDepositModal()">🏦 ${t('Deposit to bank', 'إيداع في البنك')}</button>
+    </div>
+    ${rows ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">${t('Bank deposits', 'إيداعات البنك')} (${o.deposits.length})</summary><table class="data-table" style="width:100%;margin-top:8px"><tbody>${rows}</tbody></table></details>` : ''}
+  </div>`;
+}
+
 window.openCashCollectionModal = function(existingId) {
   if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast('Admin or receptionist only', 'error'); return; }
   if (existingId && currentRole() !== 'admin') { toast(t('Only an admin can edit a past collection.', 'يمكن للمسؤول فقط تعديل تحصيل سابق.'), 'error'); return; }   // v6.782
@@ -21528,12 +21589,14 @@ PAGES.cashcollection = (main) => {
     <div class="topbar">
       <div>
         <h1>💵 ${t('Cash Collection', 'تحصيل النقدية')}</h1>
-        <div class="subtitle">${t('Cash taken from the till and deposited in the bank — a cash movement, NOT a business expense (it does not reduce Net Profit)', 'النقد المسحوب من الصندوق والمودع في البنك — حركة نقدية، وليست مصروفاً (لا يُخفّض صافي الربح)')}</div>
+        <div class="subtitle">${t('Cash taken from the till by the owner — a cash movement, NOT a business expense (it does not reduce Net Profit)', 'النقد المسحوب من الصندوق بواسطة المالك — حركة نقدية، وليست مصروفاً (لا يُخفّض صافي الربح)')}</div>
       </div>
       <div class="topbar-actions">
         <button class="btn primary" onclick="openCashCollectionModal()">+ ${t('Record collection', 'تسجيل تحصيل')}</button>
       </div>
     </div>
+
+    ${isAdmin ? ownerCashCard() : ''}
 
     ${isAdmin ? `<div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px">
       <div class="kpi" style="border-color:var(--red);background:rgba(239,68,68,.06)">
