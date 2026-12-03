@@ -6026,11 +6026,13 @@ window.editCoach = function(id, defaultRole) {
         <div class="text-mute" style="font-size:10px;margin-top:3px">${t('The bonus is split equally between ALL receptionists. Untick = this person gets no bonus, and his slice is NOT given to the others.', 'تُقسَّم المكافأة بالتساوي بين كل موظفي الاستقبال. إلغاء التحديد = لا مكافأة له ولا تذهب حصته للآخرين.')}</div>
       </div>
       <div class="field c-comm" style="margin-top:2px">
-        <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:400">
-          <input type="checkbox" id="c-attended-only" ${c.payAttendedOnly ? 'checked' : ''} />
-          ${t('Pay attended only for expired memberships (no carry-forward true-up)', 'دفع المحضور فقط للعضويات المنتهية (بدون احتساب المُرحّل)')}
-        </label>
-        <div class="text-mute" style="font-size:10px;margin-top:3px">${t('On the attendance basis, an expired membership normally pays this coach the FULL package (attended + carried-forward). Tick this to pay only the classes actually attended. Overrides the club-wide Salaries toggle for this coach.', 'في أساس الحضور، تدفع العضوية المنتهية عادةً كامل الباقة (المحضور + المُرحّل) لهذا المدرب. فعّل هذا لدفع الحصص المحضورة فعلياً فقط. يتجاوز الإعداد العام في شاشة الرواتب لهذا المدرب.')}</div>
+        <label>${t('True-up when a package ends', 'التسوية (true-up) عند انتهاء الباقة')}</label>
+        <select id="c-trueup">
+          <option value="" ${!c.trueUp ? 'selected' : ''}>${t('None — attended classes only', 'بدون — الحصص المحضورة فقط')}</option>
+          <option value="2" ${c.trueUp === '2' ? 'selected' : ''}>${t('2 classes', 'حصتين')}</option>
+          <option value="all" ${c.trueUp === 'all' ? 'selected' : ''}>${t('All remaining classes', 'كل الحصص المتبقية')}</option>
+        </select>
+        <div class="text-mute" style="font-size:10px;margin-top:3px">${t('For packages ending from 1 Dec 2026. With a true-up, the Salaries screen also offers “settle pending in full” for this coach.', 'للباقات المنتهية من 1 ديسمبر 2026. مع التسوية تظهر أيضاً «تسوية المعلّق بالكامل» لهذا المدرب في شاشة المرتبات.')}</div>
       </div>
       <div class="text-mute c-comm" style="font-size:11px;margin-top:-6px;margin-bottom:10px">
         💡 Monthly pay = <b>Fixed</b> + (<b>Commission %</b> × eligible membership revenue). For a pure coach: Fixed=0, Commission=30%. For admin/cleaner: Fixed=3000, Commission=0%.
@@ -6090,7 +6092,7 @@ window.editCoach = function(id, defaultRole) {
         const rate = _fixedOnly ? 0 : (parseFloat($('#c-rate').value) || 0);
         const fixedSalary = parseFloat($('#c-fixed').value) || 0;
         const commissionBasis = _fixedOnly ? '' : ((($('#c-basis') || {}).value) || '');   // '' = use club default; else 'attendance' | 'payment'
-        const payAttendedOnly = _fixedOnly ? false : !!(($('#c-attended-only') || {}).checked);   // v6.535: skip expiry true-up for this coach
+        const trueUp = _fixedOnly ? '' : ((($('#c-trueup') || {}).value) || '');   // v6.1181
         const _ppRaw = String((($('#c-privpct') || {}).value) || '').trim(), _pp = (_fixedOnly || _ppRaw === '') ? null : parseFloat(_ppRaw);   // v6.665: per-coach private bonus % (empty = club default)
         if (_pp != null && (!isFinite(_pp) || _pp < 0 || _pp > 100)) { toast(t('Private bonus must be between 0 and 100', 'بونس الخاص بين 0 و100'), 'error'); return; }
         const roleVal = $('#c-role').value || 'coach';
@@ -6109,7 +6111,7 @@ window.editCoach = function(id, defaultRole) {
         if (isNew) {
           const _nc = {
             id: nextId(state.coaches),
-            name, rate, fixedSalary, commissionBasis, payAttendedOnly, role: roleVal, sports, active: activeVal,
+            name, rate, fixedSalary, commissionBasis, trueUp, role: roleVal, sports, active: activeVal,
             phone, email: email || null, qid, birthdate: birthdate || null, gender, joinedDate,
           };
           if (leftOn) _nc.leftOn = leftOn;
@@ -6126,7 +6128,7 @@ window.editCoach = function(id, defaultRole) {
               else { const _dd = new Date(Date.UTC(parseInt(_fromD.slice(0, 4), 10), parseInt(_fromD.slice(5, 7), 10) - 1, parseInt(_fromD.slice(8, 10), 10) - 1)).toISOString().slice(0, 10); c.fixedHistory = (Array.isArray(c.fixedHistory) ? c.fixedHistory : []).filter(e => e && String(e.upTo) < _fm).concat([{ upTo: _fm, until: _dd, amount: _was }]); }
             } }
           Object.assign(c, {
-            name, rate, fixedSalary, commissionBasis, payAttendedOnly, role: roleVal, sports, active: activeVal,
+            name, rate, fixedSalary, commissionBasis, trueUp, role: roleVal, sports, active: activeVal,
             phone, email: email || null, qid, birthdate: birthdate || null, gender, joinedDate,
           });
           if (_pp == null) delete c.privateBonusPct; else c.privateBonusPct = _pp;
@@ -22753,7 +22755,7 @@ PAGES.salaries = (main) => {
               // "Settle pending" pays the pending amount as cash NOW and closes those students so
               // they don't carry to next month — reachable even when the row is already Paid or the
               // coach is over-advanced (v6.410). Shown whenever there is unsettled pending.
-              const settleBtn = p.commissionPending > 0.005
+              const settleBtn = p.commissionPending > 0.005 && salarySettleAllowed(p.coachId, p.month)
                 ? ` <button class="btn ghost sm" onclick="_salSettlePending(${p.coachId}, '${p.month}')" title="Settle pending in full: pay the ${fmt(p.commissionPending)} pending as cash now and close those students so they don't carry to next month">💰 ${t('Settle', 'تسوية')}</button>`
                 : '';
               // Once a settle has been done, offer to reverse it (removes the settle payment, gives
@@ -23590,6 +23592,7 @@ window._salSettlePending = function (coachId, monthKey) {
   if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast(t('Not allowed', 'غير مسموح'), 'error'); return; }
   const c = state.coaches.find(x => x.id === coachId);
   if (!c) return;
+  if (!salarySettleAllowed(coachId, monthKey)) { toast(t('This coach has no true-up — set it in the coach profile first', 'هذا المدرب بدون تسوية — فعّلها من بروفايل المدرب أولاً'), 'error'); return; }
   const pay = computeMonthlyPay(coachId, monthKey);
   if (!pay) return;
   const _sp = settleablePendingFor(coachId, monthKey);   // v6.790 — a frozen member's pending is NOT settled, so it is not paid now
@@ -23696,7 +23699,7 @@ window.markPaid = function(coachId, monthKey) {
         <div style="display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid var(--border);margin-top:4px;font-weight:700;font-size:15px"><span>${t('Net (computed)', 'الصافي المحسوب')}</span><span>${fmt(pay.net)}</span></div>
       </div>
 
-      ${!rec && pay.basis === 'attendance' && _settleable.amount > 0 ? `
+      ${!rec && pay.basis === 'attendance' && _settleable.amount > 0 && salarySettleAllowed(coachId, monthKey) ? `
       <label style="display:flex;gap:9px;align-items:flex-start;padding:11px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.30);border-radius:8px;margin-bottom:14px;cursor:pointer;font-size:12px;line-height:1.5">
         <input type="checkbox" id="sp-settle" onchange="window._salToggleSettle && window._salToggleSettle(this.checked, ${pay.net}, ${_settleable.amount})" style="margin-top:2px;flex-shrink:0">
         <span><b>${t('Settle pending in full now', 'تسوية المعلّق بالكامل الآن')}</b> — ${t('also settle the', 'سوِّ أيضاً')} <b style="color:var(--accent-2)">${fmt(_settleable.amount)} QAR</b> ${t('pending (classes not yet attended) so it is not carried to next month. Tick this before adding the first payment; the agreed amount below then defaults to', 'المعلّق (حصص لم تُحضر بعد) حتى لا يُرحّل. فعّله قبل إضافة أول دفعة؛ عندها يصبح المبلغ المتفق عليه أدناه', )} <b>${fmt(pay.net + pay.commissionPending)} QAR</b>.</span>
@@ -26689,12 +26692,6 @@ PAGES.settings = (main, section) => {
         <div class="field"><label>🔒 ${t('Close the books through', 'إقفال الدفاتر حتى')}</label><select id="pref-lockedthrough"><option value="">${t('— not locked —', '— غير مقفل —')}</option>${(() => { const o = []; const d = new Date(TODAY + 'T00:00:00'); for (let k = 0; k < 24; k++) { const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); o.push(`<option value="${ym}" ${cur.lockedThrough === ym ? 'selected' : ''}>${ym}</option>`); d.setMonth(d.getMonth() - 1); } return o.join(''); })()}</select>
           <div class="text-mute" style="font-size:11px;margin-top:4px">${t('Reception can no longer add or change payments, invoices, returns or expenses dated in or before this month. Admin is not blocked.', 'الاستقبال لا يستطيع إضافة أو تعديل مدفوعات أو فواتير أو مرتجعات أو مصروفات في هذا الشهر أو قبله. المسؤول غير مقيّد.')}</div></div>
         <div class="field"><label>🔑 ${t('System PIN', 'رمز النظام')}</label><button type="button" class="btn ghost" onclick="changeSystemPin()">${t('Change PIN', 'تغيير الرمز')}</button></div>
-      </div>
-      <div class="form-row">
-        <div class="field">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input id="pref-trueup" type="checkbox" ${cur.salaryTrueUp ? 'checked' : ''} style="width:auto" /> 💰 ${t('Pay coaches a true-up when a package ends', 'دفع التسوية (true-up) للمدرب عند انتهاء الباقة')}</label>
-          <div class="text-mute" style="font-size:11px;margin-top:4px">${t('OFF by default: coaches are paid only for classes attended. When ON, an ended package also pays 2 of the unattended classes. Applies to packages ending from 1 Dec 2026.', 'متوقف افتراضياً: المدرب يأخذ الحصص المحضورة فقط. عند التفعيل تدفع الباقة المنتهية حصتين من غير المحضورة. ينطبق على الباقات المنتهية من 1 ديسمبر 2026.')}</div>
-        </div>
       </div>
       <div class="form-row">
         <div class="field">
@@ -30421,6 +30418,19 @@ function _pickSwitchInvoice(m, from, switchDate, srcSub) {
   const inCycle = srcSub ? list.filter(v => String(v.date || '') >= (srcSub.start || '') && (!srcSub.end || String(v.date || '') <= srcSub.end)) : [];
   return inCycle.slice(-1)[0] || list.filter(v => String(v.date || '') <= switchDate).slice(-1)[0] || list.slice(-1)[0] || null;
 }
+// v6.1179 — switching ONE package must not drop the enrollment another live package of that sport still needs
+function _keepSportEnrollment(m, sport, onDate, price) {
+  if ((m.enrollments || []).some(e => e.sport === sport)) return;
+  const left = (m.subscriptions || []).filter(s => s && s.activity === sport && !s.switchedAwayTo && String(s.status).toLowerCase() === 'active' && (!s.end || String(s.end) >= String(onDate)))
+    .sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))).pop();
+  if (left) (m.enrollments = m.enrollments || []).push({ sport, coachId: left.coachId, classes: left.totalClasses, price: Number(price) || 0, start: left.start, validity: left.validity || DEFAULT_VALIDITY });
+}
+// v6.1180 — owner: a package whose expiry is before the switch date cannot be switched (renew first). Returns that expiry, or null.
+function _switchExpiredEnd(m, from, onDate) {
+  const open = (m.subscriptions || []).filter(s => s && s.activity === from.sport && String(s.coachId) === String(from.coachId) && !s.switchedAwayTo && !/completed|withdrawn/i.test(String(s.status || '')));
+  if (!open.length || open.some(s => !s.end || String(s.end) >= String(onDate))) return null;
+  return open.map(s => String(s.end)).sort().pop();
+}
 window.switchSport = function(memberId) {
   const m = state.members.find(x => x.id === memberId);
   if (!m) return;
@@ -30611,6 +30621,8 @@ window.switchSport = function(memberId) {
         const switchDate = $('#sw-date').value || TODAY;
         const reason = $('#sw-reason').value.trim() || null;
         if (!from) { toast('Pick the sport to switch from', 'error'); return; }
+        const _expEnd = _switchExpiredEnd(m, from, switchDate);
+        if (_expEnd) { toast(t(`${from.sport} package expired on ${fmtDate(_expEnd)} — renew it first, it cannot be switched`, `باقة ${from.sport} انتهت يوم ${fmtDate(_expEnd)} — جدّدها أولاً، لا يمكن تحويلها`), 'error'); return; }
 
         // v6.567: SAFETY NET — snapshot the member + invoices BEFORE any mutation. If the switch ends up
         // producing a structurally broken subscription (backwards / zero-day window), commitSwitch() below
@@ -30724,6 +30736,7 @@ window.switchSport = function(memberId) {
             if (_dSrc) { Object.assign(_dSrc, { switched: true, switchStatus: 'Switched', consumedClasses: attendedA, transferredClasses: remaining, originalClasses: planned, switchRef: _dRef, switchedToSid: _newDst.map(x => x._sid).join(',') });
               const _drec = m.sportSwitches[m.sportSwitches.length - 1]; if (_drec) Object.assign(_drec, { ref: _dRef, fromSid: _dSrc._sid, toSid: _newDst.map(x => x._sid), consumed: attendedA, transferred: remaining, originalExpiry: _dEnd || null }); }
           }
+          _keepSportEnrollment(m, from.sport, switchDate, priceBase);
           audit('sport.switch', 'member:' + m.id, 'Distributed ' + from.sport + ' → ' + tgs.map(t => t.sport).join(', ') + ' for ' + (m.name || m.nameArabic), { memberId: m.id });
           // v6.567: validate the result; rolls back + saves nothing if it would be structurally broken.
           commitSwitch('Switched · ' + from.sport + ' distributed into ' + tgs.length + ' sports · ' + coachName(from.coachId) + ' keeps ' + fmt(aShare));
@@ -30981,6 +30994,7 @@ window.switchSport = function(memberId) {
         // NOW, so the subscription lookup afterwards still finds the Karate sub (not the now-Boxing
         // enrollment). Without this the source sub was NEVER marked "switched away", the destination
         // sub was NEVER created/sized, and the card's remaining classes were wrong. THE switch bug.
+        const _fromPrice = Number(from.price) || 0;
         const _fromSport = from.sport, _fromCoachId = from.coachId;
         const targetIdx = m.enrollments.findIndex(e => e.sport === _fromSport && _sameCoach(e.coachId, _fromCoachId));
         const _destEnr = _mergeInto ? m.enrollments.find((e, i) => i !== targetIdx && e.sport === toSport && _sameCoach(e.coachId, finalToCoachId)) : null;
@@ -31116,6 +31130,7 @@ window.switchSport = function(memberId) {
 
         // v6.511: use the CAPTURED source sport/coach (from.sport/from.coachId were mutated to the
         // destination by the enrollment update above — that's why the audit read "Gymnastic → Gymnastic").
+        _keepSportEnrollment(m, _fromSport, switchDate, _fromPrice);
         audit('sport.switch', `member:${m.id}`,
           `Switched ${_fromSport} → ${toSport} for ${m.name || m.nameArabic}`,
           { memberId: m.id, name: m.name, fromSport: _fromSport, toSport, fromCoachId: _fromCoachId, toCoachId });
