@@ -12,7 +12,8 @@ function expenseMonth(e) { return (e && (e.month || (e.date ? String(e.date).sli
 // v6.627 — "Cash collected by owner" is till cash the owner moves to the bank: a cash MOVEMENT, not a
 // business expense. It must NEVER reduce Net Profit / Total Expenses (kept only as a cash-in-hand
 // record + reconciliation). Every P&L expense sum skips it, exactly like salary-settlement rows.
-function isCashMovementExpense(cat) { return String(cat || '') === 'Cash collected by owner'; }
+// v6.1192 — 'Owner Net Profit' (the owner's profit withdrawal) is a distribution, not a cost: out of every P&L sum, but still money out of the bank in Month Reconciliation
+function isCashMovementExpense(cat) { const c = String(cat || ''); return c === 'Cash collected by owner' || c === 'Owner Net Profit'; }
 // v6.574 — the Dashboard/Report period model: a single month, a whole year, or all-time.
 function _dashDefaultPeriod() { return { type: 'month', value: (typeof currentMonth === 'function' ? currentMonth() : '') }; }
 function normalizeDashPeriod(arg) {
@@ -20985,7 +20986,7 @@ function monthRecExpenses(ym) {
   let total = 0, citadel = 0, bankComm = 0;
   for (const e of (state.expenses || [])) {
     if (!e || e.deleted || expenseMonth(e) !== ym) continue;
-    if (isCashMovementExpense(e.category)) continue;
+    if (String(e.category || '') === 'Cash collected by owner') continue;   // a till-cash move; the owner's profit withdrawal (Owner Net Profit) DOES leave the bank
     const amt = Number(e.amount) || 0;
     if (e.autoCitadelShare || e.category === 'Citadel Company Share') { citadel += amt; continue; }
     total += amt;
