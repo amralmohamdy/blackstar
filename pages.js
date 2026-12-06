@@ -21236,6 +21236,26 @@ function monthRecSimpleHtml(R, money) {
     cell('🏦', t('Should be in the bank', 'المفروض في البنك'), R.bankExpected == null ? '—' : money(R.bankExpected), t('this month\'s money, after expenses and bank commission', 'فلوس هذا الشهر بعد المصروفات وعمولة البنك')) +
     '</div><div style="margin-top:10px;font-size:12px;opacity:.85">' + t('Received this month', 'المستلم هذا الشهر') + ': ' + t('cash', 'كاش') + ' ' + money(M.cash) + ' · ' + t('card', 'كارت') + ' ' + money(M.card) + ' · ' + t('fawran', 'فورا') + ' ' + money(M.fawran) + ' · ' + t('transfer', 'تحويل') + ' ' + money(M.transfer) + '</div></div>';
 }
+// v6.1190 — MONTH OVERLAP SETTLEMENT: income by package start month → money that really came in that month (timing between months made explicit)
+function monthRecSettlementHtml(R, money) {
+  const th = 'style="text-align:start;padding:6px 8px;font-size:12px"', num = 'style="text-align:end;padding:6px 8px" class="num"';
+  const sgn = (n, plus) => n ? (plus ? '+ ' : '− ') + money(n) : '0';
+  const row = (label, val, hint, bold) => '<tr' + (bold ? ' style="font-weight:800;border-top:2px solid var(--border)"' : '') + '><td style="padding:6px 8px">' + label + (hint ? '<div class="text-mute" style="font-size:11px;font-weight:400">' + hint + '</div>' : '') + '</td><td ' + num + '>' + val + '</td></tr>';
+  const A = R.revenueAdj;
+  const one = '<table style="width:100%;font-size:13px"><tbody>' +
+    row(t('Income of the month (packages that START in it)', 'دخل الشهر (الباقات التي تبدأ فيه)'), money(R.revenue), '', false) +
+    row(t('Already received in EARLIER months for these packages', 'فلوس وصلت في شهور سابقة لباقات هذا الشهر'), sgn(R.early, false), t('it went into the earlier month\'s bank', 'دخلت بنك الشهر السابق'), false) +
+    row(t('Received AFTER the month ended for these packages', 'فلوس وصلت بعد انتهاء الشهر لباقات هذا الشهر'), sgn(R.late, false), t('not in this month\'s bank (counted in the month it arrived)', 'ليست في بنك هذا الشهر (تُحسب في شهر وصولها)'), false) +
+    row(t('Received THIS month for OLDER months\' packages', 'فلوس وصلت هذا الشهر لباقات شهور أقدم'), sgn(R.lateIn, true), t('in this month\'s bank', 'في بنك هذا الشهر'), false) +
+    row(t('Received THIS month for LATER months\' packages', 'فلوس وصلت هذا الشهر لباقات شهور قادمة'), sgn(R.advance, true), t('in this month\'s bank', 'في بنك هذا الشهر'), false) +
+    row(t('= Money that really came in this month', '= الفلوس التي دخلت فعلاً هذا الشهر'), money(A), '', true) +
+    '</tbody></table>';
+  const rows = []; for (let m = R.ym, i = 0; i < 4 && m >= '2026-06'; m = _salPrevMonth(m), i++) rows.push(m === R.ym ? R : monthRecCompute(m));
+  const many = '<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;font-size:12.5px"><thead><tr><th ' + th + '>' + t('Month', 'الشهر') + '</th><th ' + th + '>' + t('Income (by start)', 'الدخل (حسب البداية)') + '</th><th ' + th + '>' + t('− received earlier', '− وصل قبلها') + '</th><th ' + th + '>' + t('− received later', '− وصل بعدها') + '</th><th ' + th + '>' + t('+ older months', '+ لشهور أقدم') + '</th><th ' + th + '>' + t('+ later months', '+ لشهور قادمة') + '</th><th ' + th + '>' + t('= came in', '= دخل فعلاً') + '</th></tr></thead><tbody>' +
+    rows.map(x => '<tr style="border-top:1px solid var(--border)"><td style="padding:5px 8px">' + escapeHtml(fmtMonth(x.ym)) + '</td><td ' + num + '>' + money(x.revenue) + '</td><td ' + num + '>' + money(x.early) + '</td><td ' + num + '>' + money(x.late) + '</td><td ' + num + '>' + money(x.lateIn) + '</td><td ' + num + '>' + money(x.advance) + '</td><td ' + num + '><b>' + money(x.revenueAdj) + '</b></td></tr>').join('') + '</tbody></table></div>';
+  return '<details open class="card" style="margin-bottom:14px;padding:14px 20px;border-inline-start:5px solid #7c3aed"><summary style="cursor:pointer;font-weight:800;font-size:15px">🔁 ' + t('Settlement between months', 'المقاصة بين الشهور') + ' · ' + escapeHtml(fmtMonth(R.ym)) + '</summary><div style="margin-top:8px">' + one + many +
+    '<div class="text-mute" style="font-size:11.5px;margin-top:8px;line-height:1.6">' + t('Income is counted in the month a package STARTS; the bank gets the money when it is PAID. This table moves each payment to the month it arrived, so every month shows exactly what came in. Months before December 2026 stay as they were closed (the "older months" column starts in December 2026).', 'الدخل يُحسب في شهر بداية الباقة، والبنك يستلم الفلوس وقت الدفع. هذا الجدول ينقل كل دفعة لشهر وصولها فيظهر لكل شهر ما دخل فعلاً. الشهور قبل ديسمبر 2026 تبقى كما أُغلقت (عمود "شهور أقدم" يبدأ من ديسمبر 2026).') + '</div></div></details>';
+}
 PAGES.monthrec = (main) => {
   const ym = monthRecSelected(), cur = TODAY.slice(0, 7);
   if (currentRole() !== 'admin') {
@@ -21259,7 +21279,7 @@ PAGES.monthrec = (main) => {
       '<div class="topbar-actions"><select id="mr-month" class="btn ghost" onchange="window._mrMonth=this.value;render()">' + months.map(m => '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>' + fmtMonth(m) + '</option>').join('') + '</select>' +
       (settled ? '<button class="btn ghost" onclick="_mrUnsettle()">🔓 ' + t('Re-open', 'إعادة فتح') + '</button>' : '<button class="btn ghost" onclick="_mrSettle()" title="' + t('Close the month with a written reason for the difference', 'إقفال الشهر مع كتابة سبب الفرق') + '">🤝 ' + t('Settle', 'تسوية الفرق') + '</button>') +
       '<button class="btn ghost" onclick="_mrReconcile(true)" title="' + t('Save these figures as a dated checkpoint', 'احفظ هذه الأرقام كنقطة تحقق مؤرخة') + '">💾 ' + t('Save checkpoint', 'حفظ نقطة تحقق') + '</button><button class="btn primary" onclick="_mrReconcile()">⚖️ ' + t('Reconcile', 'تسوية') + '</button></div></div>' +
-    monthRecSimpleHtml(R, money) +
+    monthRecSimpleHtml(R, money) + monthRecSettlementHtml(R, money) +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px">' +
       (R.past ? box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), inp('mr-cash', R.cash), t('end of that month — type or correct it', 'آخر ذلك الشهر — اكتبه أو عدّله')) :
         box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), R.cash == null ? '—' : money(R.cash) + ' <span style="font-size:13px;font-weight:600">QAR</span>', R.cash == null ? t('no cash count yet — tap to record one', 'لا يوجد جرد بعد — اضغط لتسجيله') : t('live drawer: last count + cash since · tap to open', 'الصندوق الحالي: آخر جرد + النقد منذ ذلك · اضغط للفتح'), 'cashinhand')) +
@@ -42379,7 +42399,7 @@ PAGES.myperformance = (main) => {
 function perfOverviewRows(mo, since) {
   const rows = [], cutoff = addDays(TODAY, -30);
   for (const c of (state.coaches || [])) {
-    if (!c || c.deleted) continue;
+    if (!c || c.deleted || !isCoachActive(c)) continue;
     for (const s of coachStudents(c.id)) {
       if (s.deleted) continue;
       const mem = (state.members || []).find(x => x && x.id === s.id); if (!mem) continue;
