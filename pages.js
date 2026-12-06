@@ -3195,7 +3195,7 @@ function viewMember(id) {
             ${m.nationality ? `<span class="mc-chip">🌍 ${escapeHtml(m.nationality)}</span>` : ''}
           </div>
           ${isRealPhone(m.phone) ? `<div class="mc-phone"><span class="mc-phone-lbl">📱 ${t('Mobile', 'الجوال')}</span>${mcPhoneHtml(m.phone, 14)}${m.phone2 && isRealPhone(m.phone2) ? `<span class="mc-phone-lbl" style="margin-inline-start:6px">${t('2nd', 'ثاني')}</span>${mcPhoneHtml(m.phone2, 13)}` : ''}</div>` : ''}
-          ${(currentRole() === 'admin' || currentRole() === 'receptionist') ? `<div class="mc-hero-actions"><button class="btn primary sm" onclick="moneyPanel(${m.id})" title="${t('Log payment installments (method + date + amount). Prices are set per-sport in the profile above.', 'تسجيل أقساط الدفع (الطريقة + التاريخ + المبلغ). الأسعار تُحدَّد لكل رياضة في الملف أعلاه.')}" style="font-weight:700">💳 ${t('Installments', 'الأقساط')}</button>${currentRole() === 'admin' ? `<button class="btn ghost sm" onclick="rebuildMemberFromProfile(${m.id})" title="${t('Sync the subscription + invoice to the current enrollments (the profile) so salary + invoice agree', 'مزامنة الاشتراك والفاتورة مع التسجيلات الحالية ليتطابق الراتب والفاتورة')}">🔄 ${t('Rebuild from profile', 'إعادة البناء من الملف')}</button>` : ''}</div>` : ''}
+          ${(currentRole() === 'admin' || currentRole() === 'receptionist') ? `<div class="mc-hero-actions"><button class="btn primary sm" onclick="moneyPanel(${m.id})" title="${t('Log payment installments (method + date + amount). Prices are set per-sport in the profile above.', 'تسجيل أقساط الدفع (الطريقة + التاريخ + المبلغ). الأسعار تُحدَّد لكل رياضة في الملف أعلاه.')}" style="font-weight:700">💳 ${t('Installments', 'الأقساط')}</button>${currentRole() === 'admin' ? `<button class="btn ghost sm" onclick="openPerfView(${m.id})">📈 ${t('Performance', 'الأداء')}</button><button class="btn ghost sm" onclick="rebuildMemberFromProfile(${m.id})" title="${t('Sync the subscription + invoice to the current enrollments (the profile) so salary + invoice agree', 'مزامنة الاشتراك والفاتورة مع التسجيلات الحالية ليتطابق الراتب والفاتورة')}">🔄 ${t('Rebuild from profile', 'إعادة البناء من الملف')}</button>` : ''}</div>` : ''}
         </div>
       </div>
       <div class="kpi-grid mb-3" style="grid-template-columns:repeat(${isViewerRole() ? 3 : 4},1fr);gap:8px">
@@ -21044,12 +21044,16 @@ function monthRecCompute(ym, bankOverride, cashOverride) {
   if (past && monthRecTimingOn()) for (const x of _paymentsByRevenueMonth(d => d.slice(0, 7) > ym, b => b === ym)) late += x.amt;
   late = r2(late);
   const dueOlder = r2(Object.keys(byMonth).filter(k => k < ym).reduce((x, k) => x + byMonth[k], 0));
-  const revenueAdj = r2(revenue - early + advance - late);
+  // v6.1187 — money received THIS month for an OLDER month's packages is in this month's bank (from December 2026; earlier months stay as they were closed)
+  let lateIn = 0;
+  if (ym >= '2026-12' && monthRecTimingOn()) for (const x of _paymentsByRevenueMonth(d => d.slice(0, 7) === ym, b => b < ym)) lateIn += x.amt;
+  lateIn = r2(lateIn);
+  const revenueAdj = r2(revenue - early + advance - late + lateIn);
   const have = cash != null && bank != null && isFinite(bank);
   const bag = monthRecBag(ym);
   const total = r2((cash || 0) + (bag || 0) + dueUsed + expenses + (have ? bank : 0)), diff = r2(revenueAdj - total);
   const bankExpected = cash != null ? r2(revenueAdj - cash - (bag || 0) - dueUsed - expenses) : null;   // v6.893 — what the bank SHOULD hold for the four boxes to equal revenue
-  return { ym, past, late, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, bag, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
+  return { ym, past, late, lateIn, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, bag, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
 }
 window._mrDueDetail = function () {
   const ym = monthRecSelected(), R = monthRecCompute(ym), money = n => fmt(Math.round(n * 100) / 100), all = R.dueAllMode;
@@ -21208,6 +21212,30 @@ function monthRecCheckpointsHtml() {
       '</div></div>';
     }).join('');
 }
+// v6.1187 — money received in month `ym` by method (every payment dated in it, refunds count as minus)
+function monthReceiptsByMethod(ym) {
+  const o = { cash: 0, card: 0, fawran: 0, transfer: 0 };
+  for (const inv of (state.invoices || [])) {
+    if (!inv || inv.deleted) continue;
+    for (const p of invoicePaymentRowsDeduped(inv)) {
+      if (!p || String(p.date || '').slice(0, 7) !== ym) continue;
+      const k = normalizeMethod(p.method || inv.method);
+      o[k in o ? k : 'transfer'] += Number(p.amount) || 0;
+    }
+  }
+  for (const k of Object.keys(o)) o[k] = Math.round(o[k] * 100) / 100;
+  return o;
+}
+// the three answers on top: the month's income, the cash with me, what the bank should hold — no typing
+function monthRecSimpleHtml(R, money) {
+  const M = monthReceiptsByMethod(R.ym), got = Math.round((R.revenue - R.dueMonth) * 100) / 100;
+  const cell = (icon, label, val, note) => '<div style="flex:1;min-width:210px"><div style="font-size:12px;font-weight:700;opacity:.8">' + icon + ' ' + label + '</div><div style="font-size:28px;font-weight:800;margin:4px 0">' + val + ' <span style="font-size:13px;font-weight:600">QAR</span></div><div style="font-size:11.5px;opacity:.8;line-height:1.5">' + note + '</div></div>';
+  return '<div class="card" style="margin-bottom:14px;padding:16px 20px;border-inline-start:5px solid #2563eb"><div style="display:flex;flex-wrap:wrap;gap:18px">' +
+    cell('📈', t('Income of the month', 'دخل الشهر'), money(R.revenue), t('packages that START this month', 'الباقات التي تبدأ هذا الشهر') + ' · ' + t('collected', 'محصّل') + ' ' + money(got) + ' · ' + t('still due', 'متبقي') + ' ' + money(R.dueMonth)) +
+    cell('💼', t('Cash with me', 'الكاش معي'), R.bag == null ? '—' : money(R.bag), t('collected from reception, not deposited yet', 'استلمته من الاستقبال ولم يُودَع بعد') + (R.cash ? ' · ' + t('drawer', 'الدرج') + ' ' + money(R.cash) : '')) +
+    cell('🏦', t('Should be in the bank', 'المفروض في البنك'), R.bankExpected == null ? '—' : money(R.bankExpected), t('this month\'s money, after expenses and bank commission', 'فلوس هذا الشهر بعد المصروفات وعمولة البنك')) +
+    '</div><div style="margin-top:10px;font-size:12px;opacity:.85">' + t('Received this month', 'المستلم هذا الشهر') + ': ' + t('cash', 'كاش') + ' ' + money(M.cash) + ' · ' + t('card', 'كارت') + ' ' + money(M.card) + ' · ' + t('fawran', 'فورا') + ' ' + money(M.fawran) + ' · ' + t('transfer', 'تحويل') + ' ' + money(M.transfer) + '</div></div>';
+}
 PAGES.monthrec = (main) => {
   const ym = monthRecSelected(), cur = TODAY.slice(0, 7);
   if (currentRole() !== 'admin') {
@@ -21231,6 +21259,7 @@ PAGES.monthrec = (main) => {
       '<div class="topbar-actions"><select id="mr-month" class="btn ghost" onchange="window._mrMonth=this.value;render()">' + months.map(m => '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>' + fmtMonth(m) + '</option>').join('') + '</select>' +
       (settled ? '<button class="btn ghost" onclick="_mrUnsettle()">🔓 ' + t('Re-open', 'إعادة فتح') + '</button>' : '<button class="btn ghost" onclick="_mrSettle()" title="' + t('Close the month with a written reason for the difference', 'إقفال الشهر مع كتابة سبب الفرق') + '">🤝 ' + t('Settle', 'تسوية الفرق') + '</button>') +
       '<button class="btn ghost" onclick="_mrReconcile(true)" title="' + t('Save these figures as a dated checkpoint', 'احفظ هذه الأرقام كنقطة تحقق مؤرخة') + '">💾 ' + t('Save checkpoint', 'حفظ نقطة تحقق') + '</button><button class="btn primary" onclick="_mrReconcile()">⚖️ ' + t('Reconcile', 'تسوية') + '</button></div></div>' +
+    monthRecSimpleHtml(R, money) +
     '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px">' +
       (R.past ? box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), inp('mr-cash', R.cash), t('end of that month — type or correct it', 'آخر ذلك الشهر — اكتبه أو عدّله')) :
         box('linear-gradient(135deg,#10b981,#047857)', '🧮', t('Cash in hand', 'النقد في الصندوق'), R.cash == null ? '—' : money(R.cash) + ' <span style="font-size:13px;font-weight:600">QAR</span>', R.cash == null ? t('no cash count yet — tap to record one', 'لا يوجد جرد بعد — اضغط لتسجيله') : t('live drawer: last count + cash since · tap to open', 'الصندوق الحالي: آخر جرد + النقد منذ ذلك · اضغط للفتح'), 'cashinhand')) +
@@ -42176,3 +42205,172 @@ function memberAttendanceByMonth(m) {
   for (const mo of Object.keys((m && m.mixedAttendance) || {})) for (const d of Object.keys(m.mixedAttendance[mo] || {})) { const r = m.mixedAttendance[mo][d]; if (r && r.mark !== 'N') add(mo, MIXED, 'Y'); }
   return out;
 }
+
+// ─── v6.1187 — PERFORMANCE: a coach's monthly report + quick notes per child; the parent (member / family login) follows them ───
+// m.performance = { reports:[{id,month,sport,coachId,coachName,ratings:{skill:1-5},level,comment,at,by}], notes:[{id,date,sport,coachId,coachName,stars,text,at,by}] }
+const PERF_SKILLS = [
+  { k: 'technique', en: 'Technique', ar: 'التقنية' },
+  { k: 'discipline', en: 'Discipline', ar: 'الانضباط' },
+  { k: 'effort', en: 'Effort', ar: 'المجهود' },
+  { k: 'fitness', en: 'Fitness', ar: 'اللياقة' },
+  { k: 'teamwork', en: 'Teamwork', ar: 'العمل الجماعي' },
+];
+const PERF_LEVELS = [['Beginner', 'مبتدئ'], ['Intermediate', 'متوسط'], ['Advanced', 'متقدم']];
+function perfOf(m) { const p = (m && m.performance) || {}; return { reports: Array.isArray(p.reports) ? p.reports.filter(Boolean) : [], notes: Array.isArray(p.notes) ? p.notes.filter(Boolean) : [] }; }
+function perfAvg(r) { const v = PERF_SKILLS.map(s => Number(r && r.ratings && r.ratings[s.k]) || 0).filter(x => x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; }
+function perfCanEdit(coachId) { const r = currentRole(); if (r === 'admin') return true; if (r !== 'coach') return false; return (typeof effectiveCoachIds === 'function' ? effectiveCoachIds() : []).some(id => String(id) === String(coachId)); }
+function perfColor(v) { return v >= 4 ? 'var(--green)' : v >= 3 ? 'var(--accent-2)' : 'var(--red)'; }
+function perfBar(v) { const n = Number(v) || 0; return `<div style="height:7px;background:var(--surface);border-radius:99px;overflow:hidden;flex:1"><div style="height:100%;width:${n * 20}%;background:${perfColor(n)};border-radius:99px"></div></div>`; }
+function perfStars(n) { n = Math.max(0, Math.min(5, Number(n) || 0)); return n ? '<span style="color:#f59e0b;letter-spacing:1px">' + '★'.repeat(n) + '<span style="opacity:.25">' + '★'.repeat(5 - n) + '</span></span>' : ''; }
+function _perfSave(m, summary, action, details, okMsg, after) {
+  if (typeof stampUpdate === 'function') stampUpdate(m);
+  if (typeof audit === 'function') audit(action, 'member:' + m.id, summary, details);
+  withCloudConfirm({ verify: [{ collection: 'members', id: m.id }], okMsg, afterOk: after });
+}
+function _perfCoachOf(m, sport) {
+  const ids = (typeof effectiveCoachIds === 'function') ? effectiveCoachIds() : [];
+  const e = (m.enrollments || []).find(x => x && x.sport === sport && ids.some(i => String(i) === String(x.coachId)));
+  const s = (m.subscriptions || []).find(x => x && x.activity === sport && ids.some(i => String(i) === String(x.coachId)));
+  return (e && e.coachId) ?? (s && s.coachId) ?? (typeof effectiveCoachId === 'function' ? effectiveCoachId() : null);
+}
+// The parent's view (also the admin's pop-up): latest report per sport with the change, older reports, then the notes.
+function perfBodyHtml(m, canEdit) {
+  const P = perfOf(m), ar = getLang() === 'ar';
+  const sk = s => ar ? s.ar : s.en;
+  const lvl = v => { const x = PERF_LEVELS.find(l => l[0] === v); return x ? t(x[0], x[1]) : (v || ''); };
+  const bySport = {};
+  for (const r of P.reports) (bySport[r.sport || ''] = bySport[r.sport || ''] || []).push(r);
+  const sports = Object.keys(bySport);
+  const edit = (r) => canEdit && perfCanEdit(r.coachId) ? `<button class="btn ghost sm" onclick="openPerfReport(${m.id},${JSON.stringify(r.sport || '').replace(/"/g, '&quot;')},'${r.month}')">✏️</button> <button class="btn ghost sm" onclick="deletePerfReport(${m.id},'${r.id}')">🗑</button>` : '';
+  let html = '';
+  if (!sports.length) html += `<div class="text-mute" style="padding:14px;text-align:center;font-size:14px">${t('No monthly report yet — the coach adds one at the end of each month.', 'لا يوجد تقرير شهري بعد — يضيفه المدرب في نهاية كل شهر.')}</div>`;
+  for (const sp of sports) {
+    const list = bySport[sp].slice().sort((a, b) => String(b.month).localeCompare(String(a.month)) || String(b.at || '').localeCompare(String(a.at || '')));
+    const cur = list[0], prev = list[1], avg = perfAvg(cur), pavg = prev ? perfAvg(prev) : null;
+    const d = (avg != null && pavg != null) ? Math.round((avg - pavg) * 10) / 10 : null;
+    html += `<div style="border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:12px;background:linear-gradient(135deg,rgba(245,158,11,.07),transparent 70%)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div><div style="font-size:16px;font-weight:800">${escapeHtml(sp || t('General', 'عام'))}</div><div class="text-mute" style="font-size:12px">${typeof fmtMonthLong === 'function' ? fmtMonthLong(cur.month) : cur.month} · 👤 ${escapeHtml(cur.coachName || coachName(cur.coachId) || '—')}${cur.level ? ' · ' + escapeHtml(lvl(cur.level)) : ''}</div></div>
+        <div style="text-align:center"><div style="font-size:26px;font-weight:900;color:${perfColor(avg || 0)};line-height:1">${avg != null ? avg : '—'}<span style="font-size:12px;color:var(--text-mute)"> / 5</span></div>${d != null ? `<div style="font-size:11px;font-weight:700;color:${d > 0 ? 'var(--green)' : d < 0 ? 'var(--red)' : 'var(--text-mute)'}">${d > 0 ? '▲ +' + d : d < 0 ? '▼ ' + d : '＝'} ${t('vs last report', 'عن التقرير السابق')}</div>` : ''}</div>
+      </div>
+      <div style="margin-top:8px">${PERF_SKILLS.map(s => { const v = Number(cur.ratings && cur.ratings[s.k]) || 0, pv = prev ? Number(prev.ratings && prev.ratings[s.k]) || 0 : 0, dd = (v && pv) ? v - pv : 0; return `<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin:4px 0"><span style="width:92px">${sk(s)}</span>${perfBar(v)}<b style="width:44px;text-align:end">${v || '—'}${dd ? `<span style="font-size:10px;color:${dd > 0 ? 'var(--green)' : 'var(--red)'}"> ${dd > 0 ? '▲' : '▼'}</span>` : ''}</b></div>`; }).join('')}</div>
+      ${cur.comment ? `<div style="margin-top:8px;padding:8px 10px;background:var(--surface);border-radius:10px;font-size:13px;line-height:1.6">💬 ${escapeHtml(cur.comment)}</div>` : ''}
+      <div style="text-align:end;margin-top:6px">${edit(cur)}</div>
+      ${list.length > 1 ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:var(--text-mute)">${t('Earlier reports', 'تقارير سابقة')} (${list.length - 1})</summary>${list.slice(1).map(r => `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--border);padding:6px 0;font-size:12.5px"><span>${typeof fmtMonthLong === 'function' ? fmtMonthLong(r.month) : r.month}${r.comment ? ' · ' + escapeHtml(r.comment) : ''}</span><span><b style="color:${perfColor(perfAvg(r) || 0)}">${perfAvg(r) != null ? perfAvg(r) : '—'}</b> ${edit(r)}</span></div>`).join('')}</details>` : ''}
+    </div>`;
+  }
+  const notes = P.notes.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at || '').localeCompare(String(a.at || '')));
+  html += `<h3 style="font-size:14px;margin:6px 0">💬 ${t('Coach notes', 'ملاحظات المدرب')} (${notes.length})</h3>`;
+  html += notes.length ? notes.map(n => `<div style="border-inline-start:3px solid #f59e0b;padding:6px 10px;margin:6px 0;background:var(--surface);border-radius:8px;font-size:13px"><div class="text-mute" style="font-size:11px">${fmtDate(n.date)} · ${escapeHtml(n.sport || '')} · 👤 ${escapeHtml(n.coachName || coachName(n.coachId) || '—')} ${perfStars(n.stars)}${canEdit && perfCanEdit(n.coachId) ? ` <button class="btn ghost sm" onclick="deletePerfNote(${m.id},'${n.id}')">🗑</button>` : ''}</div>${escapeHtml(n.text || '')}</div>`).join('') : `<div class="text-mute" style="font-size:13px;padding:6px">${t('No notes yet.', 'لا توجد ملاحظات بعد.')}</div>`;
+  return html;
+}
+window.openPerfView = function (memberId) {
+  const m = (state.members || []).find(x => x.id === memberId); if (!m) return;
+  showModal({ title: '📈 ' + t('Performance', 'الأداء') + ' · ' + escapeHtml(m.name), size: 'lg', body: perfBodyHtml(m, true), actions: [{ label: t('Close', 'إغلاق'), class: 'btn ghost', onclick: closeModal }] });
+};
+window._perfDraft = null;
+window._perfPick = function (k, v) {
+  if (!window._perfDraft) return;
+  window._perfDraft.ratings[k] = v;
+  for (let i = 1; i <= 5; i++) { const b = document.getElementById('perf-' + k + '-' + i); if (b) { b.style.background = i <= v ? '#f59e0b' : 'var(--surface)'; b.style.color = i <= v ? '#fff' : 'var(--text)'; } }
+};
+// Add / edit the monthly report of ONE sport (existing one for that month is edited).
+window.openPerfReport = function (memberId, sport, month) {
+  const m = (state.members || []).find(x => x.id === memberId); if (!m) return;
+  if (currentRole() !== 'coach' && currentRole() !== 'admin') return;
+  const mo = month || TODAY.slice(0, 7);
+  const coachId = currentRole() === 'coach' ? _perfCoachOf(m, sport) : ((perfOf(m).reports.find(r => r.sport === sport && r.month === mo) || {}).coachId ?? (m.enrollments || []).find(e => e && e.sport === sport)?.coachId ?? null);
+  const ex = perfOf(m).reports.find(r => r.sport === sport && r.month === mo && String(r.coachId) === String(coachId)) || null;
+  window._perfDraft = { memberId, sport, coachId, ratings: Object.assign({}, ex ? ex.ratings : {}), id: ex ? ex.id : null };
+  const months = []; for (let i = 0; i < 4; i++) { const d = new Date(TODAY.slice(0, 7) + '-15T00:00:00'); d.setMonth(d.getMonth() - i); months.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+  if (months.indexOf(mo) < 0) months.push(mo);
+  const ar = getLang() === 'ar';
+  const rows = PERF_SKILLS.map(s => `<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="width:96px;font-size:13px">${ar ? s.ar : s.en}</span>${[1, 2, 3, 4, 5].map(i => `<button type="button" id="perf-${s.k}-${i}" onclick="_perfPick('${s.k}',${i})" style="width:36px;height:34px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-weight:700;background:${ex && ex.ratings && ex.ratings[s.k] >= i ? '#f59e0b' : 'var(--surface)'};color:${ex && ex.ratings && ex.ratings[s.k] >= i ? '#fff' : 'var(--text)'}">${i}</button>`).join('')}</div>`).join('');
+  showModal({
+    title: '📝 ' + t('Monthly report', 'التقرير الشهري') + ' · ' + escapeHtml(m.name) + ' · ' + escapeHtml(sport || ''),
+    body: `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px"><div><label class="text-mute" style="font-size:11px">${t('Month', 'الشهر')}</label><br><select id="perf-month" ${ex ? 'disabled' : ''}>${months.map(x => `<option value="${x}" ${x === mo ? 'selected' : ''}>${typeof fmtMonthLong === 'function' ? fmtMonthLong(x) : x}</option>`).join('')}</select></div>
+      <div><label class="text-mute" style="font-size:11px">${t('Level', 'المستوى')}</label><br><select id="perf-level"><option value="">—</option>${PERF_LEVELS.map(l => `<option value="${l[0]}" ${ex && ex.level === l[0] ? 'selected' : ''}>${t(l[0], l[1])}</option>`).join('')}</select></div></div>
+      <div class="text-mute" style="font-size:11px">${t('Rate each skill 1 (weak) to 5 (excellent)', 'قيّم كل مهارة من 1 (ضعيف) إلى 5 (ممتاز)')}</div>${rows}
+      <label class="text-mute" style="font-size:11px">${t('Comment for the parent', 'تعليق لولي الأمر')}</label><textarea id="perf-comment" rows="4" style="width:100%" maxlength="600">${escapeHtml(ex ? ex.comment || '' : '')}</textarea>`,
+    actions: [{ label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal }, { label: '💾 ' + t('Save & show to parent', 'حفظ وإظهار لولي الأمر'), class: 'btn primary', onclick: () => window._perfSaveReport() }],
+  });
+};
+window._perfSaveReport = function () {
+  const D = window._perfDraft; if (!D) return;
+  const m = (state.members || []).find(x => x.id === D.memberId); if (!m) return;
+  if (!perfCanEdit(D.coachId) && currentRole() !== 'admin') { toast(t('Not your student', 'ليس طالبك'), 'error'); return; }
+  if (!PERF_SKILLS.every(s => D.ratings[s.k] >= 1)) { toast(t('Rate all 5 skills first', 'قيّم المهارات الخمس أولاً'), 'error'); return; }
+  const month = document.getElementById('perf-month').value, level = document.getElementById('perf-level').value, comment = (document.getElementById('perf-comment').value || '').trim().slice(0, 600);
+  if (!m.performance) m.performance = { reports: [], notes: [] };
+  if (!Array.isArray(m.performance.reports)) m.performance.reports = [];
+  let r = m.performance.reports.find(x => x && x.sport === D.sport && x.month === month && String(x.coachId) === String(D.coachId));
+  const who = (state.user && (state.user.email || state.user.username)) || '';
+  if (!r) { r = { id: 'pr' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) }; m.performance.reports.push(r); }
+  Object.assign(r, { month, sport: D.sport, coachId: D.coachId, coachName: coachName(D.coachId) || '', ratings: Object.assign({}, D.ratings), level, comment, at: new Date().toISOString(), by: who });
+  closeModal();
+  _perfSave(m, `Performance report ${month} · ${D.sport} · ${m.name}`, 'performance.report', { memberId: m.id, sport: D.sport, month }, t('Report saved — the parent can see it now', 'تم حفظ التقرير — ولي الأمر يراه الآن'), () => render());
+};
+window.openPerfNote = function (memberId, sport) {
+  const m = (state.members || []).find(x => x.id === memberId); if (!m) return;
+  window._perfDraft = { memberId, sport, coachId: currentRole() === 'coach' ? _perfCoachOf(m, sport) : null, stars: 0 };
+  showModal({
+    title: '💬 ' + t('Quick note', 'ملاحظة سريعة') + ' · ' + escapeHtml(m.name) + ' · ' + escapeHtml(sport || ''),
+    body: `<div style="margin-bottom:6px">${[1, 2, 3, 4, 5].map(i => `<button type="button" id="perf-star-${i}" onclick="_perfStar(${i})" style="font-size:24px;background:none;border:0;cursor:pointer;color:#cbd5e1">★</button>`).join('')} <span class="text-mute" style="font-size:11px">${t('(optional)', '(اختياري)')}</span></div>
+      <textarea id="perf-note" rows="4" style="width:100%" maxlength="400" placeholder="${t('What went well / what to work on…', 'ما الذي كان جيداً / ما الذي يحتاج تحسين…')}"></textarea>`,
+    actions: [{ label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal }, { label: '💾 ' + t('Save', 'حفظ'), class: 'btn primary', onclick: () => window._perfSaveNote() }],
+  });
+};
+window._perfStar = function (n) { window._perfDraft.stars = (window._perfDraft.stars === n) ? 0 : n; for (let i = 1; i <= 5; i++) { const b = document.getElementById('perf-star-' + i); if (b) b.style.color = i <= window._perfDraft.stars ? '#f59e0b' : '#cbd5e1'; } };
+window._perfSaveNote = function () {
+  const D = window._perfDraft; if (!D) return;
+  const m = (state.members || []).find(x => x.id === D.memberId); if (!m) return;
+  const text = (document.getElementById('perf-note').value || '').trim().slice(0, 400);
+  if (!text) { toast(t('Write the note first', 'اكتب الملاحظة أولاً'), 'error'); return; }
+  if (!m.performance) m.performance = { reports: [], notes: [] };
+  if (!Array.isArray(m.performance.notes)) m.performance.notes = [];
+  m.performance.notes.push({ id: 'pn' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: TODAY, sport: D.sport, coachId: D.coachId, coachName: coachName(D.coachId) || '', stars: D.stars || 0, text, at: new Date().toISOString(), by: (state.user && (state.user.email || state.user.username)) || '' });
+  closeModal();
+  _perfSave(m, `Performance note · ${D.sport} · ${m.name}`, 'performance.note', { memberId: m.id, sport: D.sport }, t('Note saved — the parent can see it', 'تم حفظ الملاحظة — ولي الأمر يراها'), () => render());
+};
+window.deletePerfReport = function (memberId, id) {
+  const m = (state.members || []).find(x => x.id === memberId); const r = m && perfOf(m).reports.find(x => x.id === id);
+  if (!r || !perfCanEdit(r.coachId) || !confirm(t('Delete this report?', 'حذف هذا التقرير؟'))) return;
+  m.performance.reports = m.performance.reports.filter(x => x && x.id !== id);
+  closeModal(); _perfSave(m, `Deleted performance report ${r.month} · ${m.name}`, 'performance.delete', { memberId, id }, t('Report deleted', 'تم حذف التقرير'), () => render());
+};
+window.deletePerfNote = function (memberId, id) {
+  const m = (state.members || []).find(x => x.id === memberId); const n = m && perfOf(m).notes.find(x => x.id === id);
+  if (!n || !perfCanEdit(n.coachId) || !confirm(t('Delete this note?', 'حذف هذه الملاحظة؟'))) return;
+  m.performance.notes = m.performance.notes.filter(x => x && x.id !== id);
+  closeModal(); _perfSave(m, `Deleted performance note · ${m.name}`, 'performance.delete', { memberId, id }, t('Note deleted', 'تم حذف الملاحظة'), () => render());
+};
+// COACH screen: every student of the coach, with this month's report status and the two buttons.
+PAGES.coachperformance = (main) => {
+  const coachId = (typeof effectiveCoachId === 'function') ? effectiveCoachId() : null;
+  if (coachId == null) { main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance', 'الأداء')}</h1></div></div><div class="card">${t('Your login is not linked to a coach profile.', 'حسابك غير مرتبط بملف مدرب.')}</div>`; return; }
+  const mo = window._perfMonth || TODAY.slice(0, 7);
+  const students = coachStudents(coachId).filter(s => !s.deleted);
+  const rows = []; students.forEach(s => { const mem = (state.members || []).find(x => x.id === s.id); if (mem) (s.sports || []).forEach(sp => rows.push({ mem, sp })); });
+  const done = rows.filter(r => perfOf(r.mem).reports.some(x => x.sport === r.sp && x.month === mo && String(x.coachId) === String(coachId))).length;
+  const months = []; for (let i = 0; i < 6; i++) { const d = new Date(TODAY.slice(0, 7) + '-15T00:00:00'); d.setMonth(d.getMonth() - i); months.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+  const q = (window._perfSearch || '').toLowerCase();
+  const shown = rows.filter(r => !q || String(r.mem.name || '').toLowerCase().includes(q));
+  main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance', 'الأداء')}</h1><div class="subtitle">${t('Monthly report + quick notes — parents follow them from their account', 'تقرير شهري وملاحظات سريعة — يتابعها أولياء الأمور من حساباتهم')}</div></div></div>
+    <div class="card" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <select onchange="window._perfMonth=this.value;render()">${months.map(x => `<option value="${x}" ${x === mo ? 'selected' : ''}>${typeof fmtMonthLong === 'function' ? fmtMonthLong(x) : x}</option>`).join('')}</select>
+      <input placeholder="${t('Search student…', 'بحث عن طالب…')}" value="${escapeHtml(window._perfSearch || '')}" oninput="window._perfSearch=this.value;clearTimeout(window._perfT);window._perfT=setTimeout(render,250)" style="flex:1;min-width:140px">
+      <b>${done} / ${rows.length}</b> <span class="text-mute" style="font-size:12px">${t('reports done', 'تقرير مكتمل')}</span></div>
+    <div class="card">${shown.length ? shown.map(r => { const rep = perfOf(r.mem).reports.find(x => x.sport === r.sp && x.month === mo && String(x.coachId) === String(coachId)); const avg = rep ? perfAvg(rep) : null; const sp = JSON.stringify(r.sp).replace(/"/g, '&quot;');
+      return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 4px;border-bottom:1px solid var(--border)"><div style="flex:1 1 160px"><b>${escapeHtml(r.mem.name)}</b><div class="text-mute" style="font-size:12px">${escapeHtml(r.sp)}</div></div>
+        <div style="min-width:70px;text-align:center">${rep ? `<b style="color:${perfColor(avg || 0)}">${avg}</b> <span class="text-mute" style="font-size:11px">/5 ✓</span>` : `<span class="text-mute" style="font-size:12px">${t('no report', 'بدون تقرير')}</span>`}</div>
+        <button class="btn primary sm" onclick="openPerfReport(${r.mem.id},${sp},'${mo}')">📝 ${rep ? t('Edit report', 'تعديل التقرير') : t('Report', 'تقرير')}</button>
+        <button class="btn ghost sm" onclick="openPerfNote(${r.mem.id},${sp})">💬 ${t('Note', 'ملاحظة')}</button>
+        <button class="btn ghost sm" onclick="openPerfView(${r.mem.id})">👁</button></div>`; }).join('') : `<div class="text-mute" style="padding:14px;text-align:center">${t('No students found.', 'لا يوجد طلاب.')}</div>`}</div>`;
+};
+// PARENT / MEMBER screen: the child's reports and notes (the family switcher in the banner picks the child).
+PAGES.myperformance = (main) => {
+  const meId = (typeof effectiveMemberId === 'function') ? effectiveMemberId() : null;
+  const m = (state.members || []).find(x => x.id === meId);
+  if (!m) { main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance', 'الأداء')}</h1></div></div><div class="card">${t('No member is linked to this login.', 'لا يوجد عضو مرتبط بهذا الحساب.')}</div>`; return; }
+  main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance', 'الأداء')}</h1><div class="subtitle">${escapeHtml(m.name)}</div></div></div><div class="card">${perfBodyHtml(m, false)}</div>`;
+};

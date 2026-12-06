@@ -127,7 +127,7 @@
   const _HISTORY_ARRAYS = new Set(['autoRenewCancelled', 'autoRenewLog']);
   // v6.980.0 — the member fields a coach may change: EXACTLY the list in firestore.rules (coachMemberFieldsOnly). A coach tablet that held an older copy of a member
   // (another device renewed it, auto-renew log, reminder dates…) re-sent those other fields → permission-denied → the red bar came back after every save. Only these fields are sent now.
-  const COACH_MEMBER_FIELDS = new Set(['id', 'dailyAttendance', 'mixedAttendance', 'subscriptions', 'renewals', 'enrollments', 'startDate', 'expiryDate', 'status', 'months', 'updatedAt', 'updatedBy', 'updatedByName', 'createdAt', 'createdBy', 'createdByName']);
+  const COACH_MEMBER_FIELDS = new Set(['id', 'dailyAttendance', 'mixedAttendance', 'subscriptions', 'renewals', 'enrollments', 'startDate', 'expiryDate', 'status', 'months', 'performance', 'updatedAt', 'updatedBy', 'updatedByName', 'createdAt', 'createdBy', 'createdByName']);
   let _scopedLogin = false;   // a coach/member login holds only part of the club — never judge "data went missing" from it
   const DEVICE_ONLY = ['user', 'route', 'session'];
   const MAX_BATCH_OPS = 400;   // Firestore hard limit is 500 ops/batch.

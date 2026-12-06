@@ -95,7 +95,7 @@ service cloud.firestore {
     // them, and the who/when stamp. Name, phone, QID, family, notes, … are not his to edit.
     function coachMemberFieldsOnly(od, nd) {
       return nd.diff(od).affectedKeys().hasOnly(['dailyAttendance', 'mixedAttendance', 'subscriptions', 'renewals',
-        'enrollments', 'startDate', 'expiryDate', 'status', 'months', 'updatedAt', 'updatedBy', 'updatedByName',
+        'enrollments', 'startDate', 'expiryDate', 'status', 'months', 'performance', 'updatedAt', 'updatedBy', 'updatedByName',
         'createdAt', 'createdBy', 'createdByName']);
     }
     function coachCanUpdate(collection, od, nd) {
