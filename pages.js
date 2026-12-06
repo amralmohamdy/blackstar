@@ -42266,7 +42266,7 @@ function perfBodyHtml(m, canEdit) {
 }
 window.openPerfView = function (memberId) {
   const m = (state.members || []).find(x => x.id === memberId); if (!m) return;
-  showModal({ title: '📈 ' + t('Performance', 'الأداء') + ' · ' + escapeHtml(m.name), size: 'lg', body: perfBodyHtml(m, true), actions: [{ label: t('Close', 'إغلاق'), class: 'btn ghost', onclick: closeModal }] });
+  showModal({ title: '📈 ' + t('Performance', 'الأداء') + ' · ' + escapeHtml(m.name), size: 'lg', body: perfBodyHtml(m, true), actions: ((currentRole() === 'admin' || currentRole() === 'receptionist') ? [{ label: '🖨 ' + t('Print', 'طباعة'), class: 'btn primary', onclick: () => window.openPerfPrint(memberId) }] : []).concat([{ label: t('Close', 'إغلاق'), class: 'btn ghost', onclick: closeModal }]) });
 };
 window._perfDraft = null;
 window._perfPick = function (k, v) {
@@ -42373,4 +42373,163 @@ PAGES.myperformance = (main) => {
   const m = (state.members || []).find(x => x.id === meId);
   if (!m) { main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance', 'الأداء')}</h1></div></div><div class="card">${t('No member is linked to this login.', 'لا يوجد عضو مرتبط بهذا الحساب.')}</div>`; return; }
   main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance', 'الأداء')}</h1><div class="subtitle">${escapeHtml(m.name)}</div></div></div><div class="card">${perfBodyHtml(m, false)}</div>`;
+};
+
+// v6.1188 — PERFORMANCE FOLLOW-UP (admin + reception, read-only): which coach has written the weekly note / the monthly report for which student
+function perfOverviewRows(mo, since) {
+  const rows = [], cutoff = addDays(TODAY, -30);
+  for (const c of (state.coaches || [])) {
+    if (!c || c.deleted) continue;
+    for (const s of coachStudents(c.id)) {
+      if (s.deleted) continue;
+      const mem = (state.members || []).find(x => x && x.id === s.id); if (!mem) continue;
+      for (const sp of s.sports) {
+        const live = (mem.subscriptions || []).some(x => x && !x.deleted && x.activity === sp && String(x.coachId) === String(c.id) && String(x.end || '') >= cutoff && !subIsWithdrawn(mem, x));
+        if (!live) continue;
+        const P = perfOf(mem);
+        const rep = P.reports.find(x => x.sport === sp && x.month === mo && String(x.coachId) === String(c.id)) || null;
+        const notes = P.notes.filter(n => n.sport === sp && String(n.coachId) === String(c.id)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        rows.push({ coach: c, mem, sp, rep, last: notes[0] ? String(notes[0].date) : '', week: notes.some(n => String(n.date) >= since) });
+      }
+    }
+  }
+  return rows;
+}
+PAGES.perfoverview = (main) => {
+  const mo = window._poMonth || TODAY.slice(0, 7), since = addDays(TODAY, -6), only = window._poOnly !== false, cf = window._poCoach || '';
+  const all = perfOverviewRows(mo, since);
+  const months = []; for (let i = 0; i < 6; i++) { const d = new Date(TODAY.slice(0, 7) + '-15T00:00:00'); d.setMonth(d.getMonth() - i); months.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+  const by = new Map(); all.forEach(r => { let g = by.get(r.coach.id); if (!g) by.set(r.coach.id, g = { coach: r.coach, n: 0, wk: 0, rep: 0 }); g.n++; if (r.week) g.wk++; if (r.rep) g.rep++; });
+  const coaches = [...by.values()].sort((a, b) => (a.wk / a.n) - (b.wk / b.n) || String(a.coach.name).localeCompare(String(b.coach.name)));
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0, col = p => p >= 80 ? 'var(--green)' : p >= 40 ? 'var(--accent-2)' : 'var(--red)';
+  const shown = all.filter(r => (!cf || String(r.coach.id) === cf) && (!only || !r.week)).sort((a, b) => (a.week - b.week) || String(a.coach.name).localeCompare(String(b.coach.name)) || String(a.mem.name).localeCompare(String(b.mem.name)));
+  main.innerHTML = `<div class="topbar"><div><h1>📈 ${t('Performance follow-up', 'متابعة الأداء')}</h1><div class="subtitle">${t('Who wrote a note in the last 7 days · who wrote the monthly report', 'من كتب ملاحظة في آخر 7 أيام · ومن كتب التقرير الشهري')}</div></div></div>
+    <div class="card" style="margin-bottom:12px;overflow-x:auto"><table style="width:100%;font-size:13px"><thead><tr><th style="text-align:start">${t('Coach', 'المدرب')}</th><th>${t('Students', 'الطلاب')}</th><th>${t('Note in last 7 days', 'ملاحظة آخر 7 أيام')}</th><th>${t('Monthly report', 'التقرير الشهري')}</th></tr></thead><tbody>${coaches.length ? coaches.map(g => `<tr style="cursor:pointer" onclick="window._poCoach='${g.coach.id}';render()"><td><b>${escapeHtml(g.coach.name || '')}</b></td><td style="text-align:center">${g.n}</td><td style="text-align:center"><b style="color:${col(pct(g.wk, g.n))}">${g.wk} / ${g.n}</b></td><td style="text-align:center"><b style="color:${col(pct(g.rep, g.n))}">${g.rep} / ${g.n}</b></td></tr>`).join('') : `<tr><td colspan="4" class="text-mute" style="padding:14px;text-align:center">${t('No active students.', 'لا يوجد طلاب نشطون.')}</td></tr>`}</tbody></table></div>
+    <div class="card" style="margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <select onchange="window._poCoach=this.value;render()"><option value="">${t('All coaches', 'كل المدربين')}</option>${coaches.map(g => `<option value="${g.coach.id}" ${String(g.coach.id) === cf ? 'selected' : ''}>${escapeHtml(g.coach.name || '')}</option>`).join('')}</select>
+      <select onchange="window._poMonth=this.value;render()">${months.map(x => `<option value="${x}" ${x === mo ? 'selected' : ''}>${typeof fmtMonthLong === 'function' ? fmtMonthLong(x) : x}</option>`).join('')}</select>
+      <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" ${only ? 'checked' : ''} onchange="window._poOnly=this.checked;render()"> ${t('Only students with no note in the last 7 days', 'فقط من لم تُكتب له ملاحظة في آخر 7 أيام')}</label>
+      <b>${shown.length}</b></div>
+    <div class="card">${shown.length ? shown.map(r => `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 4px;border-bottom:1px solid var(--border)"><div style="flex:1 1 170px"><b>${escapeHtml(r.mem.name)}</b><div class="text-mute" style="font-size:12px">${escapeHtml(r.sp)} · 👤 ${escapeHtml(r.coach.name || '')}</div></div>
+      <div style="min-width:120px;font-size:12px">${r.week ? `<span style="color:var(--green)">✓ ${t('note this week', 'ملاحظة هذا الأسبوع')}</span>` : `<span style="color:var(--red)">${r.last ? t('last note', 'آخر ملاحظة') + ' ' + fmtDate(r.last) : t('no note yet', 'لا ملاحظات بعد')}</span>`}</div>
+      <div style="min-width:90px;font-size:12px;text-align:center">${r.rep ? `<b style="color:${perfColor(perfAvg(r.rep) || 0)}">${perfAvg(r.rep)}</b> / 5 ✓` : `<span class="text-mute">${t('no report', 'بدون تقرير')}</span>`}</div>
+      <button class="btn ghost sm" onclick="openPerfView(${r.mem.id})">👁</button><button class="btn ghost sm" onclick="openPerfPrint(${r.mem.id})" title="${t('Print', 'طباعة')}">🖨</button></div>`).join('') : `<div class="text-mute" style="padding:14px;text-align:center">${only ? t('Every student has a note this week 👏', 'كل الطلاب لهم ملاحظة هذا الأسبوع 👏') : t('No students.', 'لا يوجد طلاب.')}</div>`}</div>`;
+};
+
+// v6.1188 — PRINT a child's performance (week / month / year) with charts and suggestions for the parent — admin + reception
+const PERF_TIPS = {
+  technique: ['Practise the basic moves for 10 minutes at home, 3 times a week — short and regular beats long and rare.', 'تمرين الحركات الأساسية في البيت 10 دقائق، 3 مرات أسبوعياً — القليل المنتظم أفضل من الكثير المتقطع.'],
+  discipline: ['Be on time, bring the full kit, and ask your child to repeat the coach\'s instructions back to you.', 'الحضور في الموعد وإحضار الزي الكامل، واطلب من ابنك أن يعيد عليك تعليمات المدرب.'],
+  effort: ['Praise the effort, not only the result — it builds the habit of trying hard in every session.', 'امدح المجهود وليس النتيجة فقط — هذا يبني عادة بذل الجهد في كل حصة.'],
+  fitness: ['A short daily activity (walking, skipping rope), enough water and 8–10 hours of sleep improve fitness quickly.', 'نشاط يومي قصير (مشي، نط الحبل) مع الماء الكافي والنوم 8–10 ساعات يحسّن اللياقة بسرعة.'],
+  teamwork: ['Encourage group games and playing with team mates; talk about sharing and cheering others on.', 'شجّعه على الألعاب الجماعية واللعب مع الزملاء، وتحدّث معه عن التعاون وتشجيع الآخرين.'],
+};
+function perfAttendance(m, sport, from, to) {
+  let y = 0, n = 0; const byMonth = {};
+  for (const mk of Object.keys((m && m.dailyAttendance) || {})) {
+    const cells = m.dailyAttendance[mk]; if (!cells || typeof cells !== 'object') continue;
+    for (const key of Object.keys(cells)) {
+      if (String(key).replace(/ [0-9]+$/, '') !== sport) continue;
+      const days = cells[key]; if (!days || typeof days !== 'object') continue;
+      for (const d of Object.keys(days)) {
+        const full = mk + '-' + String(parseInt(d, 10)).padStart(2, '0');
+        if (full < from || full > to) continue;
+        const o = byMonth[mk] || (byMonth[mk] = { y: 0, n: 0 });
+        if (days[d] === 'Y') { y++; o.y++; } else if (days[d] === 'N') { n++; o.n++; }
+      }
+    }
+  }
+  return { y, n, rate: (y + n) ? Math.round(y / (y + n) * 100) : null, byMonth };
+}
+function perfSuggestions(ratings, prevRatings, att, ar) {
+  const out = [], L = (a) => ar ? a[1] : a[0];
+  const vals = PERF_SKILLS.map(s => ({ k: s.k, v: Number(ratings && ratings[s.k]) || 0 })).filter(x => x.v > 0);
+  if (vals.length) {
+    const weak = vals.slice().sort((a, b) => a.v - b.v).filter(x => x.v <= 3).slice(0, 2);
+    weak.forEach(x => out.push(L(PERF_TIPS[x.k])));
+    const avg = vals.reduce((a, b) => a + b.v, 0) / vals.length;
+    if (!weak.length) out.push(L(['Excellent level — keep the routine going and talk to the coach about the next challenge or competition.', 'مستوى ممتاز — حافظ على الروتين واسأل المدرب عن التحدي أو البطولة القادمة.']));
+    const pv = prevRatings ? PERF_SKILLS.map(s => Number(prevRatings[s.k]) || 0).filter(x => x > 0) : [];
+    if (pv.length) { const pa = pv.reduce((a, b) => a + b, 0) / pv.length; if (avg - pa >= 0.3) out.push(L(['Clear improvement since the last report — well done, please tell your child you noticed it.', 'تحسّن واضح عن التقرير السابق — أحسنتم، أخبروه أنكم لاحظتم ذلك.'])); else if (pa - avg >= 0.3) out.push(L(['The level dropped a little since the last report — a short chat with the coach will help find the reason.', 'انخفض المستوى قليلاً عن التقرير السابق — حديث قصير مع المدرب يساعد في معرفة السبب.'])); }
+  }
+  if (att && att.rate != null) {
+    if (att.rate < 70) out.push(L(['Attendance is ' + att.rate + '% — regular attendance is the biggest factor in progress; please help your child attend every class.', 'نسبة الحضور ' + att.rate + '% — الانتظام هو أهم عامل في التقدم، نرجو مساعدته على حضور كل الحصص.']));
+    else if (att.rate >= 90) out.push(L(['Excellent attendance (' + att.rate + '%) — thank you for the commitment.', 'التزام ممتاز بالحضور (' + att.rate + '%) — شكراً لكم.']));
+  }
+  return out.slice(0, 4);
+}
+function perfPrintHtml(m, o) {
+  const ar = o.lang === 'ar', L = (en, a) => ar ? a : en, esc = escapeHtml;
+  const mLabel = ym => { try { return new Date(ym + '-15T12:00:00Z').toLocaleDateString(ar ? 'ar-QA-u-nu-latn' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }); } catch (_) { return ym; } };
+  const mShort = ym => { try { return new Date(ym + '-15T12:00:00Z').toLocaleDateString(ar ? 'ar-QA-u-nu-latn' : 'en-GB', { month: 'short', timeZone: 'UTC' }); } catch (_) { return ym.slice(5); } };
+  const sk = s => ar ? s.ar : s.en, col = v => v >= 4 ? '#16a34a' : v >= 3 ? '#d97706' : '#dc2626';
+  const P = perfOf(m), avgOf = r => perfAvg(r);
+  const mo = o.month || TODAY.slice(0, 7), yr = o.year || TODAY.slice(0, 4);
+  const prevMo = (() => { const d = new Date(mo + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); })();
+  const from = o.period === 'week' ? addDays(TODAY, -6) : o.period === 'month' ? mo + '-01' : yr + '-01-01';
+  const to = o.period === 'week' ? TODAY : o.period === 'month' ? mo + '-31' : yr + '-12-31';
+  const title = o.period === 'week' ? L('Weekly performance', 'الأداء الأسبوعي') : o.period === 'month' ? L('Monthly performance', 'الأداء الشهري') : L('Yearly performance', 'الأداء السنوي');
+  const when = o.period === 'week' ? fmtDate(from) + ' → ' + fmtDate(TODAY) : o.period === 'month' ? mLabel(mo) : yr;
+  const bar = v => `<div style="flex:1;height:9px;background:#eee;border-radius:5px;overflow:hidden"><div style="height:100%;width:${(Number(v) || 0) * 20}%;background:${col(v)}"></div></div>`;
+  const sports = (o.sports && o.sports.length) ? o.sports : [''];
+  const section = sp => {
+    const reps = P.reports.filter(r => r.sport === sp).sort((a, b) => String(a.month).localeCompare(String(b.month)));
+    const notes = P.notes.filter(n => n.sport === sp && String(n.date) >= from && String(n.date) <= to).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const att = perfAttendance(m, sp, from, to);
+    let rep = null, prev = null, chart = '';
+    if (o.period === 'month') { rep = reps.find(r => r.month === mo) || null; prev = reps.find(r => r.month === prevMo) || null; }
+    else if (o.period === 'week') { rep = reps.filter(r => r.month <= TODAY.slice(0, 7)).pop() || null; }
+    else { const yrs = reps.filter(r => String(r.month).slice(0, 4) === yr); rep = yrs[yrs.length - 1] || null; prev = yrs.length > 1 ? yrs[0] : null; }
+    if (rep && o.period !== 'year') {
+      chart = `<h2>${L('Skills', 'المهارات')}${o.period === 'month' && prev ? ' <span style="font-weight:400;color:#777;font-size:10px">(' + L('dark = this month, grey = last month', 'الغامق = هذا الشهر، الرمادي = الشهر السابق') + ')</span>' : ''}</h2>` + PERF_SKILLS.map(s => { const v = Number(rep.ratings && rep.ratings[s.k]) || 0, pv = prev ? Number(prev.ratings && prev.ratings[s.k]) || 0 : 0; return `<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><span style="width:90px">${sk(s)}</span><div style="flex:1">${bar(v)}${pv ? `<div style="height:5px;margin-top:2px;background:#eee;border-radius:3px;overflow:hidden"><div style="height:100%;width:${pv * 20}%;background:#bbb"></div></div>` : ''}</div><b style="width:30px;text-align:center;color:${col(v)}">${v || '—'}</b></div>`; }).join('');
+    }
+    if (o.period === 'year') {
+      const pts = reps.filter(r => String(r.month).slice(0, 4) === yr && avgOf(r) != null).map(r => ({ l: mShort(r.month), v: avgOf(r) }));
+      if (pts.length) {
+        const W = 520, H = 150, x0 = 30, dx = pts.length > 1 ? (W - x0 - 10) / (pts.length - 1) : 0, y = v => H - 22 - (v - 1) / 4 * (H - 40);
+        chart = `<h2>${L('Average rating by month', 'متوسط التقييم بالشهر')} (1–5)</h2><svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:560px">${[1, 2, 3, 4, 5].map(g => `<line x1="${x0}" x2="${W - 10}" y1="${y(g)}" y2="${y(g)}" stroke="#e5e5e5"/><text x="4" y="${y(g) + 4}" font-size="10" fill="#888">${g}</text>`).join('')}${pts.length > 1 ? `<polyline fill="none" stroke="#111" stroke-width="2.5" points="${pts.map((p, i) => (x0 + i * dx) + ',' + y(p.v)).join(' ')}"/>` : ''}${pts.map((p, i) => `<circle cx="${x0 + i * dx}" cy="${y(p.v)}" r="4.5" fill="${col(p.v)}"/><text x="${x0 + i * dx}" y="${y(p.v) - 9}" font-size="10" text-anchor="middle" fill="#111" font-weight="700">${p.v}</text><text x="${x0 + i * dx}" y="${H - 5}" font-size="10" text-anchor="middle" fill="#666">${esc(p.l)}</text>`).join('')}</svg>`;
+        if (pts.length > 1 && rep && prev && prev !== rep) chart += `<h2>${L('Change since the first report of the year', 'التغيّر منذ أول تقرير في السنة')}</h2>` + PERF_SKILLS.map(s => { const a = Number(prev.ratings && prev.ratings[s.k]) || 0, b = Number(rep.ratings && rep.ratings[s.k]) || 0, d = b - a; return `<div style="display:flex;gap:8px;margin:3px 0"><span style="width:90px">${sk(s)}</span><span>${a || '—'} → ${b || '—'}</span><b style="color:${d > 0 ? '#16a34a' : d < 0 ? '#dc2626' : '#888'}">${d > 0 ? '▲ +' + d : d < 0 ? '▼ ' + d : '＝'}</b></div>`; }).join('');
+      }
+      const mk = Object.keys(att.byMonth).sort();
+      if (mk.length) { const W = 520, H = 120, bw = Math.min(34, (W - 40) / mk.length - 8), mx = Math.max(1, ...mk.map(k => att.byMonth[k].y + att.byMonth[k].n)); chart += `<h2>${L('Classes attended by month', 'الحصص التي حضرها بالشهر')}</h2><svg width="100%" viewBox="0 0 ${W} ${H}" style="max-width:560px">${mk.map((k, i) => { const v = att.byMonth[k].y, h = v / mx * (H - 34), x = 20 + i * (bw + 8); return `<rect x="${x}" y="${H - 20 - h}" width="${bw}" height="${h}" fill="#ffc400" rx="3"/><text x="${x + bw / 2}" y="${H - 23 - h}" font-size="10" text-anchor="middle" font-weight="700">${v}</text><text x="${x + bw / 2}" y="${H - 6}" font-size="10" text-anchor="middle" fill="#666">${esc(mShort(k))}</text>`; }).join('')}</svg>`; }
+    }
+    const tips = perfSuggestions(rep && rep.ratings, prev && prev !== rep ? prev.ratings : null, att, ar);
+    const headBox = `<div class="kpis"><div class="k"><span>${L('Attendance', 'الحضور')}</span><b>${att.rate != null ? att.rate + '%' : '—'}</b><span>${att.y} ${L('attended', 'حضر')} · ${att.n} ${L('absent', 'غاب')}</span></div><div class="k"><span>${L('Average rating', 'متوسط التقييم')}</span><b style="color:${rep && avgOf(rep) != null ? col(avgOf(rep)) : '#888'}">${rep && avgOf(rep) != null ? avgOf(rep) + ' / 5' : '—'}</b>${rep && rep.level ? '<span>' + esc((PERF_LEVELS.find(l => l[0] === rep.level) || [rep.level, rep.level])[ar ? 1 : 0]) + '</span>' : ''}</div><div class="k"><span>${L('Coach', 'المدرب')}</span><b style="font-size:13px">${esc((rep && rep.coachName) || (notes[0] && notes[0].coachName) || '—')}</b></div></div>`;
+    const noteHtml = notes.length ? `<h2>${L('Coach notes', 'ملاحظات المدرب')} (${notes.length})</h2>` + notes.slice(0, o.period === 'year' ? 6 : 10).map(n => `<div class="nt"><small>${fmtDate(n.date)}${n.stars ? ' · ' + '★'.repeat(n.stars) : ''}</small><br>${esc(n.text || '')}</div>`).join('') : '';
+    const cm = rep && rep.comment ? `<h2>${L('Coach comment', 'تعليق المدرب')}</h2><div class="nt">${esc(rep.comment)}</div>` : '';
+    const none = (!rep && !notes.length) ? `<div class="nt" style="color:#888">${L('No evaluation was entered for this period yet.', 'لم يتم إدخال تقييم لهذه الفترة بعد.')}</div>` : '';
+    return `<div class="sec"><div style="font-size:15px;font-weight:800;margin-bottom:6px">${esc(sp || L('General', 'عام'))}</div>${headBox}${chart}${cm}${noteHtml}${none}${tips.length ? `<h2>${L('Suggestions for parents', 'اقتراحات لولي الأمر')}</h2><ul style="margin:4px 0;padding-${ar ? 'right' : 'left'}:18px;line-height:1.7">${tips.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` : ''}</div>`;
+  };
+  const css = `@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;padding:14mm 14mm 16mm;font-family:'Segoe UI',Tahoma,Arial,sans-serif;color:#1b1b1f;font-size:12px;direction:${ar ? 'rtl' : 'ltr'};-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .head{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #111;padding-bottom:10px;margin-bottom:14px}.head .ttl{text-align:${ar ? 'left' : 'right'}}h1{font-size:20px;margin:0 0 3px}.sub{color:#666;font-size:11px}.pill{display:inline-block;background:#111;color:#ffc400;font-weight:700;padding:3px 12px;border-radius:12px;font-size:12px;margin-top:5px}
+  h2{font-size:12.5px;margin:16px 0 6px;padding:0 8px;border-${ar ? 'right' : 'left'}:4px solid #ffc400}.kpis{display:flex;gap:8px;margin:2px 0 4px}.k{flex:1;border:1px solid #d9d9de;border-radius:8px;padding:8px 11px;background:#fafafb}.k b{display:block;font-size:18px;margin:3px 0}.k span{display:block;font-size:10px;color:#777}
+  .nt{border-${ar ? 'right' : 'left'}:3px solid #ffc400;background:#f8f8fa;padding:6px 10px;margin:5px 0;border-radius:6px;line-height:1.6}.nt small{color:#777}.sec{page-break-after:always}.sec:last-child{page-break-after:auto}.foot{margin-top:18px;border-top:1px solid #ccc;padding-top:7px;color:#888;font-size:10px}`;
+  return `<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(title)} — ${esc(m.name)}</title><style>${css}</style></head><body onload="setTimeout(function(){window.print()},350)">
+    <div class="head"><div>${clubLogoHTML(54)}</div><div class="ttl"><h1>${esc(title)}</h1><div class="sub">${esc(ar && m.nameArabic ? m.nameArabic : m.name)}</div><span class="pill">${esc(when)}</span></div></div>
+    ${sports.map(section).join('')}
+    <div class="foot">${L('Prepared from the coaches\' evaluations — Black Stars Sports Club', 'أُعدّ من تقييمات المدربين — نادي بلاك ستارز الرياضي')} · ${fmtDate(TODAY)}</div></body></html>`;
+}
+window.openPerfPrint = function (memberId) {
+  const m = (state.members || []).find(x => x.id === memberId); if (!m) return;
+  if (currentRole() !== 'admin' && currentRole() !== 'receptionist') return;
+  const P = perfOf(m), set = new Set(); P.reports.forEach(r => r.sport && set.add(r.sport)); P.notes.forEach(n => n.sport && set.add(n.sport)); (m.enrollments || []).forEach(e => e && e.sport && set.add(e.sport));
+  const sp = [...set], months = []; for (let i = 0; i < 12; i++) { const d = new Date(TODAY.slice(0, 7) + '-15T00:00:00'); d.setMonth(d.getMonth() - i); months.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+  const yrs = [...new Set(months.map(x => x.slice(0, 4)))];
+  showModal({
+    title: '🖨 ' + t('Print performance', 'طباعة الأداء') + ' · ' + escapeHtml(m.name),
+    body: `<div style="display:grid;gap:10px">
+      <label>${t('Period', 'الفترة')}<br><select id="pp-period" onchange="document.getElementById('pp-mo').style.display=this.value==='month'?'':'none';document.getElementById('pp-yr').style.display=this.value==='year'?'':'none'"><option value="week">${t('Weekly (last 7 days)', 'أسبوعي (آخر 7 أيام)')}</option><option value="month" selected>${t('Monthly', 'شهري')}</option><option value="year">${t('Yearly', 'سنوي')}</option></select>
+      <select id="pp-mo">${months.map(x => `<option value="${x}">${typeof fmtMonthLong === 'function' ? fmtMonthLong(x) : x}</option>`).join('')}</select><select id="pp-yr" style="display:none">${yrs.map(x => `<option>${x}</option>`).join('')}</select></label>
+      <label>${t('Sport', 'الرياضة')}<br><select id="pp-sp"><option value="">${t('All sports', 'كل الرياضات')}</option>${sp.map(x => `<option>${escapeHtml(x)}</option>`).join('')}</select></label>
+      <label>${t('Language', 'اللغة')}<br><select id="pp-lang"><option value="ar" ${getLang() === 'ar' ? 'selected' : ''}>العربية</option><option value="en" ${getLang() === 'ar' ? '' : 'selected'}>English</option></select></label></div>`,
+    actions: [{ label: t('Cancel', 'إلغاء'), class: 'btn ghost', onclick: closeModal }, { label: '🖨 ' + t('Print', 'طباعة'), class: 'btn primary', onclick: () => window._perfDoPrint(memberId) }],
+  });
+};
+window._perfDoPrint = function (memberId) {
+  const m = (state.members || []).find(x => x.id === memberId); if (!m) return;
+  const g = id => (document.getElementById(id) || {}).value || '';
+  const sp = g('pp-sp'), P = perfOf(m), set = new Set(); P.reports.forEach(r => r.sport && set.add(r.sport)); P.notes.forEach(n => n.sport && set.add(n.sport)); (m.enrollments || []).forEach(e => e && e.sport && set.add(e.sport));
+  const html = perfPrintHtml(m, { period: g('pp-period') || 'month', month: g('pp-mo'), year: g('pp-yr'), lang: g('pp-lang') || 'en', sports: sp ? [sp] : [...set] });
+  const w = window.open('', '_blank'); if (!w) { toast(t('Allow pop-ups to print', 'اسمح بالنوافذ المنبثقة للطباعة'), 'error'); return; }
+  w.document.write(html); w.document.close(); closeModal();
 };
