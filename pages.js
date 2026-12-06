@@ -19341,6 +19341,7 @@ window.printMemberSubInvoicePDF = function(memberId, sid, opts) {
   const lineItems = [];
   const usedRefs = [];   // v6.928 — the real invoice number(s) this printout is made from (it used to print a made-up INV-<member>-<SPORT>)
   let amount = 0, paid = 0, issueDate = sub.start || m.startDate || TODAY;
+  const _payRows = [], _methods = [];   // v6.1195 — the REAL payments (date + method) of the invoice(s), scaled to this sport's share: the printout no longer says Cash / the package start date
 
   // Prefer THIS period's own invoice (sub.invoiceNumber). Otherwise fall back to any membership
   // invoice carrying this sport+coach, then to the enrollment. Only this sport's line(s) are kept.
@@ -19375,6 +19376,7 @@ window.printMemberSubInvoicePDF = function(memberId, sid, opts) {
     amount += lineSum;
     const ivAmt = Number(iv.amount) || 0, ivPaid = _paidOf(iv);
     paid += ivAmt > 0 ? Math.min(lineSum, ivPaid * (lineSum / ivAmt)) : (ivPaid > 0 ? lineSum : 0);
+    { const _sh = ivAmt > 0 ? lineSum / ivAmt : 1; for (const p of invoicePaymentRowsDeduped(iv)) { const a = (Number(p.amount) || 0) * _sh; if (a > 0.0001) { _payRows.push({ amount: a, date: p.date || iv.date, method: p.method || iv.method }); const mt = String(p.method || iv.method || ''); if (mt && !_methods.includes(mt)) _methods.push(mt); } } }
     if (iv.date && iv.date < issueDate) issueDate = iv.date;
   }
 
@@ -19408,7 +19410,8 @@ window.printMemberSubInvoicePDF = function(memberId, sid, opts) {
     customerId: memberId, customerName: m.name, customerPhone: m.phone,
     sport, coach: first ? first.coach : (coachName(coachId) || ''), coachId: first ? first.coachId : coachId,
     amount, amountPaid: paid,
-    payments: paid > 0 ? [{ amount: paid, date: startD }] : [],
+    payments: paid > 0 ? (() => { const sum = _payRows.reduce((a, p) => a + p.amount, 0); if (!_payRows.length || sum <= 0) return [{ amount: paid, date: startD }]; const k = paid / sum; return _payRows.map(p => ({ amount: Math.round(p.amount * k * 100) / 100, date: p.date, method: p.method })); })() : [],
+    method: _methods.length ? _methods.join(' + ') : undefined,
     lineItems, _synthetic: true, _singleSport: true,
   };
   state.invoices.push(temp);
@@ -32644,6 +32647,18 @@ window.editSubscription = function(memberId, sid) {
     }
   }
 };
+// v6.1195 — a sport deleted from a MULTI-LINE invoice drops its line; the money that paid that line must leave with it (the invoice stayed overpaid and had to be fixed by hand: Anas Adrisha). Newest payment rows are trimmed first.
+function trimInvoiceOverpayment(inv) {
+  if (!inv || !Array.isArray(inv.payments)) return 0;
+  let extra = Math.round((inv.payments.reduce((a, p) => a + (Number(p && p.amount) || 0), 0) - (Number(inv.amount) || 0)) * 100) / 100, cut = 0;
+  for (let i = inv.payments.length - 1; i >= 0 && extra > 0.004; i--) {
+    const p = inv.payments[i]; const a = Number(p && p.amount) || 0; if (a <= 0) continue;
+    const x = Math.min(a, extra); extra = Math.round((extra - x) * 100) / 100; cut += x;
+    if (x >= a - 0.004) inv.payments.splice(i, 1); else p.amount = Math.round((a - x) * 100) / 100;
+  }
+  if (cut > 0) { inv.amountPaid = Math.round(inv.payments.reduce((a, p) => a + (Number(p && p.amount) || 0), 0) * 100) / 100; if (typeof stampUpdate === 'function') stampUpdate(inv); try { if (typeof audit === 'function') audit('invoice.line_removed_payment', 'invoice:' + inv.id, (inv.ref || '') + ': ' + cut + ' QAR of payments removed with the deleted sport line'); } catch (_) {} }
+  return cut;
+}
 window.deleteSubscription = function(memberId, sid) {
   if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast('Only admins can delete a subscription', 'error'); return; }   // v6.944 — reception too, but only a package with NO attended class (or a duplicate twin): the guard below refuses any other
   const m = state.members.find(x => x.id === memberId);
@@ -32689,7 +32704,7 @@ window.deleteSubscription = function(memberId, sid) {
         const keep = items.filter(li => drop.indexOf(li) < 0);
         const removed = drop.reduce((s, li) => s + (Number(li.price) || 0), 0);
         if (!keep.length) { inv.deleted = true; }
-        else { inv.lineItems = keep; inv.amount = Math.max(0, (inv.amount || 0) - removed); const _lb = (typeof sportListWithDuration === 'function' && sportListWithDuration(keep)) || keep.map(li => li.sport).join(', '); inv.sport = _lb; if (inv.description) inv.description = m.name + ' — ' + _lb + ' subscription'; }   // v6.819 — the label no longer lists the deleted sport
+        else { inv.lineItems = keep; inv.amount = Math.max(0, (inv.amount || 0) - removed); trimInvoiceOverpayment(inv); const _lb = (typeof sportListWithDuration === 'function' && sportListWithDuration(keep)) || keep.map(li => li.sport).join(', '); inv.sport = _lb; if (inv.description) inv.description = m.name + ' — ' + _lb + ' subscription'; }   // v6.819 — the label no longer lists the deleted sport
       } else {
         inv.deleted = true;   // whole invoice was for this sub
       }
@@ -32812,7 +32827,7 @@ window.deleteSportFull = function(memberId, sid) {
         const keep = items.filter(li => drop.indexOf(li) < 0);
         const removed = drop.reduce((s, li) => s + (Number(li.price) || 0), 0);
         if (!keep.length) { inv.deleted = true; }
-        else { inv.lineItems = keep; inv.amount = Math.max(0, (inv.amount || 0) - removed); const _lb = (typeof sportListWithDuration === 'function' && sportListWithDuration(keep)) || keep.map(li => li.sport).join(', '); inv.sport = _lb; if (inv.description) inv.description = m.name + ' — ' + _lb + ' subscription'; }   // v6.819 — the label no longer lists the deleted sport
+        else { inv.lineItems = keep; inv.amount = Math.max(0, (inv.amount || 0) - removed); trimInvoiceOverpayment(inv); const _lb = (typeof sportListWithDuration === 'function' && sportListWithDuration(keep)) || keep.map(li => li.sport).join(', '); inv.sport = _lb; if (inv.description) inv.description = m.name + ' — ' + _lb + ' subscription'; }   // v6.819 — the label no longer lists the deleted sport
       } else {
         inv.deleted = true;
       }
