@@ -615,6 +615,21 @@ function mergedPaymentLines(inv, p) {
   }
   return found;
 }
+// v6.1194 — OLDEST LINE FIRST: a payment covers the invoice's lines in order of the month they belong to (a July camp paid in July + a December class paid in December no longer both smear across the two months). Only when no payment is a refund and the invoice is not overpaid; else null → split by price share as before.
+function payFifoParts(inv, lis, keyFn) {
+  const pays = invoicePaymentRowsDeduped(inv).filter(p => p && Number(p.amount));
+  if (!pays.length || pays.some(p => !(Number(p.amount) > 0))) return null;
+  const rem = lis.map(l => ({ l, left: Math.max(0, Number(l && l.price) || 0), k: String(keyFn(l, inv) || invoiceBillMonth(inv)).slice(0, 7) }));
+  const total = rem.reduce((a, r) => a + r.left, 0);
+  if (!(total > 0) || pays.reduce((a, p) => a + Number(p.amount), 0) > total + 0.005) return null;
+  const order = rem.map((r, i) => i).sort((a, b) => rem[a].k < rem[b].k ? -1 : rem[a].k > rem[b].k ? 1 : a - b), out = new Map();
+  for (const p of pays.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.at || '').localeCompare(String(b.at || '')))) {
+    let a = Number(p.amount); const parts = {};
+    for (const i of order) { if (a <= 0.0001) break; const r = rem[i]; if (r.left <= 0) continue; const x = Math.min(r.left, a); r.left -= x; a -= x; parts[r.k] = (parts[r.k] || 0) + x; }
+    out.set(p, parts);
+  }
+  return out;
+}
 // v6.670 — every payment dated one of `days`, split across the invoice lines by price share, each part tagged with the month its line is
 // BILLED in (lineBillMonth) — "which month does this money belong to". Rows: { day, inv, p, amt, bill }.
 function paymentsByBillMonth(days) {
@@ -623,10 +638,12 @@ function paymentsByBillMonth(days) {
     if (!inv || inv.deleted) continue;
     const lis = (Array.isArray(inv.lineItems) && inv.lineItems.length) ? inv.lineItems : null;
     const total = lis ? lis.reduce((s, l) => s + Math.max(0, Number(l && l.price) || 0), 0) : 0;
+    const fifo = lis && total > 0 ? payFifoParts(inv, lis, lineBillMonth) : null;
     for (const p of invoicePaymentRowsDeduped(inv)) {   // v6.780
       const day = String(p && p.date || '').slice(0, 10);
       if (days.indexOf(day) < 0) continue;
       const amt = Number(p.amount) || 0; if (!amt) continue;
+      if (fifo && fifo.has(p) && !mergedPaymentLines(inv, p)) { const fp = fifo.get(p); for (const bm of Object.keys(fp)) rows.push({ day, inv, p, amt: Math.round(fp[bm] * 100) / 100, bill: bm }); continue; }
       if (lis && total > 0) {
         const parts = {}, own = mergedPaymentLines(inv, p), use = own || lis, of = own ? own.reduce((a, l) => a + Math.max(0, Number(l.price) || 0), 0) || total : total;
         for (const l of use) { const pr = Math.max(0, Number(l && l.price) || 0); if (!pr) continue; const bm = String(lineBillMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7); parts[bm] = (parts[bm] || 0) + amt * pr / of; }
@@ -644,10 +661,12 @@ function _paymentsByRevenueMonth(dayOk, billOk) {
     if (!inv || inv.deleted) continue;
     const lis = (Array.isArray(inv.lineItems) && inv.lineItems.length) ? inv.lineItems : null;
     const total = lis ? lis.reduce((s, l) => s + Math.max(0, Number(l && l.price) || 0), 0) : 0;
+    const fifo = lis && total > 0 ? payFifoParts(inv, lis, lineRevenueMonth) : null;
     for (const p of invoicePaymentRowsDeduped(inv)) {
       const day = String(p && p.date || '').slice(0, 10);
       if (!day || !dayOk(day)) continue;
       const amt = Number(p.amount) || 0; if (!amt) continue;
+      if (fifo && fifo.has(p) && !mergedPaymentLines(inv, p)) { const fp = fifo.get(p); for (const bm of Object.keys(fp)) if (billOk(bm)) rows.push({ day, inv, p, amt: Math.round(fp[bm] * 100) / 100, bill: bm, sport: [...new Set(lis.filter(l => String(lineRevenueMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7) === bm && l.sport).map(l => l.sport))].join(', ') }); continue; }
       if (lis && total > 0) {
         const parts = {}, sp = {}, own = mergedPaymentLines(inv, p), use = own || lis, of = own ? own.reduce((a, l) => a + Math.max(0, Number(l.price) || 0), 0) || total : total;
         for (const l of use) { const pr = Math.max(0, Number(l && l.price) || 0); if (!pr) continue; const bm = String(lineRevenueMonth(l, inv) || invoiceBillMonth(inv)).slice(0, 7); parts[bm] = (parts[bm] || 0) + amt * pr / of; if (l.sport) (sp[bm] = sp[bm] || []).push(l.sport); }
@@ -21016,16 +21035,16 @@ function monthRecCompute(ym, bankOverride, cashOverride) {
   const past = monthRecIsPast(ym);
   const cash = past ? (cashOverride != null ? cashOverride : monthRecStoredCash(ym)) : (D ? D.expected : null), revenue = r2(F.revenue), due = r2(F.due), expenses = X.total;
   // v6.768 — THIS month's due split: members (the Due Payment list) vs walk-in rentals / hall / products (not on that list)
-  let dueMem = 0, dueOth = 0; const othRows = [];
+  let dueMem = 0, dueOth = 0; const othRows = [], memRows = [];
   for (const i of (state.invoices || [])) {
     if (!i || i.deleted) continue;
     const b = invoiceBilledInMonth(i, ym); if (b <= 0) continue;
     const d = Math.max(0, b - invoicePaidInMonth(i, ym)); if (d < 0.005) continue;
     const isMem = i.customerId != null && (state.members || []).some(m => m && m.id === i.customerId && !m.deleted);
-    if (isMem) dueMem += d; else { dueOth += d; othRows.push({ ref: i.ref || ('#' + i.id), cat: i.category || 'Membership', who: i.customerName || (typeof customerInfo === 'function' ? (customerInfo(i) || {}).name : '') || '—', due: r2(d), date: String(i.date || '').slice(0, 10) }); }
+    if (isMem) { dueMem += d; memRows.push({ ref: i.ref || ('#' + i.id), who: i.customerName || (typeof customerInfo === 'function' ? (customerInfo(i) || {}).name : '') || '—', due: r2(d), date: String(i.date || '').slice(0, 10), id: i.customerId }); } else { dueOth += d; othRows.push({ ref: i.ref || ('#' + i.id), cat: i.category || 'Membership', who: i.customerName || (typeof customerInfo === 'function' ? (customerInfo(i) || {}).name : '') || '—', due: r2(d), date: String(i.date || '').slice(0, 10) }); }
   }
   // v6.968.0 — EVERY month: each unpaid invoice (billed − paid, never below 0), split members / others and by the month it was billed
-  let allMem = 0, allOth = 0; const allRows = [], byMonth = {};
+  let allMem = 0, allOth = 0; const allRows = [], allMemRows = [], byMonth = {};
   for (const i of (state.invoices || [])) {
     if (!i || i.deleted || i.switchCredit || i.activityType === 'switch-credit') continue;
     const bal = (typeof invoiceBalance === 'function') ? invoiceBalance(i) : (invoiceTotal(i) - invoicePaid(i));
@@ -21033,7 +21052,7 @@ function monthRecCompute(ym, bankOverride, cashOverride) {
     const mk = String(i.month || (typeof invoiceBillMonth === 'function' ? invoiceBillMonth(i) : '') || String(i.date || '').slice(0, 7)).slice(0, 7) || '—';
     const isMem = i.customerId != null && (state.members || []).some(m => m && m.id === i.customerId && !m.deleted);
     byMonth[mk] = r2((byMonth[mk] || 0) + bal);
-    if (isMem) allMem += bal; else { allOth += bal; allRows.push({ ref: i.ref || ('#' + i.id), cat: i.category || 'Membership', who: i.customerName || (typeof customerInfo === 'function' ? (customerInfo(i) || {}).name : '') || '—', due: r2(bal), date: String(i.date || '').slice(0, 10) }); }
+    if (isMem) { allMem += bal; allMemRows.push({ ref: i.ref || ('#' + i.id), who: i.customerName || (typeof customerInfo === 'function' ? (customerInfo(i) || {}).name : '') || '—', due: r2(bal), date: String(i.date || '').slice(0, 10), id: i.customerId, mk }); } else { allOth += bal; allRows.push({ ref: i.ref || ('#' + i.id), cat: i.category || 'Membership', who: i.customerName || (typeof customerInfo === 'function' ? (customerInfo(i) || {}).name : '') || '—', due: r2(bal), date: String(i.date || '').slice(0, 10) }); }
   }
   const dueAll = r2(allMem + allOth), dueUsed = monthRecDueAllOn() ? dueAll : due;
   // v6.983.0 — TIMING: revenue counts a package in the month it STARTS, the bank got the money when it was PAID. Money received in an EARLIER month for this month's packages is already in that month's bank (early); money received this month for LATER months' packages is in this month's bank but not in this month's revenue (advance).
@@ -21054,19 +21073,20 @@ function monthRecCompute(ym, bankOverride, cashOverride) {
   const bag = monthRecBag(ym);
   const total = r2((cash || 0) + (bag || 0) + dueUsed + expenses + (have ? bank : 0)), diff = r2(revenueAdj - total);
   const bankExpected = cash != null ? r2(revenueAdj - cash - (bag || 0) - dueUsed - expenses) : null;   // v6.893 — what the bank SHOULD hold for the four boxes to equal revenue
-  return { ym, past, late, lateIn, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, bag, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
+  return { ym, past, late, lateIn, dueOlder, revenue, early, advance, revenueAdj, bankExpected, cash, bag, due: dueUsed, dueAllMode: monthRecDueAllOn(), dueMonth: due, dueAll, dueByMonth: byMonth, dueMem: r2(monthRecDueAllOn() ? allMem : dueMem), dueOth: r2(monthRecDueAllOn() ? allOth : dueOth), dueOthRows: (monthRecDueAllOn() ? allRows : othRows).sort((a, b) => b.due - a.due), dueMemRows: (monthRecDueAllOn() ? allMemRows : memRows).sort((a, b) => b.due - a.due), expenses, citadel: X.citadel, bankComm: X.bankComm, bank, have, total, diff, match: have && Math.abs(diff) < 1 };
 }
 window._mrDueDetail = function () {
   const ym = monthRecSelected(), R = monthRecCompute(ym), money = n => fmt(Math.round(n * 100) / 100), all = R.dueAllMode;
   const oth = R.dueOthRows.length ? '<table style="width:100%;font-size:12.5px;margin-top:6px"><thead><tr><th style="text-align:left">' + t('Customer', 'العميل') + '</th><th style="text-align:left">' + t('Invoice', 'الفاتورة') + '</th><th style="text-align:left">' + t('Category', 'الفئة') + '</th><th class="text-right">' + t('Due', 'المستحق') + '</th></tr></thead><tbody>' +
     R.dueOthRows.map(r => '<tr><td>' + escapeHtml(r.who) + '</td><td class="font-mono" style="font-size:11px">' + escapeHtml(r.ref) + '</td><td>' + escapeHtml(r.cat) + '</td><td class="text-right num" style="color:var(--red);font-weight:700">' + money(r.due) + '</td></tr>').join('') + '</tbody></table>' : '<div class="text-mute" style="margin-top:6px">' + t('None.', 'لا يوجد.') + '</div>';
+  const memTable = R.dueMemRows.length ? '<div style="max-height:340px;overflow:auto"><table style="width:100%;font-size:12.5px;margin-top:6px"><thead><tr><th style="text-align:left">' + t('Member', 'العضو') + '</th><th style="text-align:left">' + t('Invoice', 'الفاتورة') + '</th><th style="text-align:left">' + t('Date', 'التاريخ') + '</th><th class="text-right">' + t('Due', 'المستحق') + '</th></tr></thead><tbody>' + R.dueMemRows.map(r => '<tr style="cursor:pointer" onclick="closeModal();viewMember(' + r.id + ')"><td>' + escapeHtml(r.who) + '</td><td class="font-mono" style="font-size:11px">' + escapeHtml(r.ref) + '</td><td>' + escapeHtml(r.date) + '</td><td class="text-right num" style="color:var(--red);font-weight:700">' + money(r.due) + '</td></tr>').join('') + '</tbody></table></div>' : '<div class="text-mute" style="margin-top:6px">' + t('None.', 'لا يوجد.') + '</div>';
   const months = Object.keys(R.dueByMonth || {}).sort().reverse();
   const byM = (all && months.length) ? '<div style="margin-top:8px"><b>' + t('By month billed', 'حسب شهر الفاتورة') + ':</b><table style="width:100%;font-size:12.5px;margin-top:4px"><tbody>' + months.map(mk => '<tr><td>' + (/^\d{4}-\d\d$/.test(mk) ? escapeHtml(fmtMonth(mk)) : escapeHtml(mk)) + (mk === ym ? ' <span class="text-mute">(' + t('this month', 'هذا الشهر') + ')</span>' : '') + '</td><td class="text-right num" style="color:var(--red);font-weight:700">' + money(R.dueByMonth[mk]) + '</td></tr>').join('') + '</tbody></table></div>' : '';
   showModal({
     title: '📋 ' + (all ? t('Due · all months', 'المستحق · كل الأشهر') : t('Due this month', 'المستحق هذا الشهر')) + (all ? '' : ' · ' + fmtMonth(ym)) + ' · ' + money(R.due) + ' QAR',
     size: 'lg',
     body: '<div style="font-size:12.5px;line-height:1.7"><div>' + (all ? t('Every invoice not paid in full, whatever month it was billed in. This month:', 'كل فاتورة غير مدفوعة بالكامل بغض النظر عن شهرها. هذا الشهر:') + ' <b>' + money(R.dueMonth) + '</b> ' + t('· older months:', '· الأشهر الأقدم:') + ' <b>' + money(Math.max(0, R.dueAll - R.dueMonth)) + '</b>' : t('Only invoices billed in', 'فقط الفواتير المفوترة في') + ' <b>' + fmtMonth(ym) + '</b> ' + t('(older months are NOT in this figure).', '(الأشهر الأقدم ليست ضمن هذا الرقم).')) + '</div>' + byM +
-      '<div style="margin-top:8px"><b>' + t('Members', 'الأعضاء') + ':</b> ' + money(R.dueMem) + ' QAR — <a href="#duepayment" onclick="closeModal()">' + t('open Due Payment', 'افتح المستحقات') + '</a></div>' +
+      '<div style="margin-top:8px"><b>' + t('Members', 'الأعضاء') + ':</b> ' + money(R.dueMem) + ' QAR</div>' + memTable +
       '<div style="margin-top:8px"><b>' + t('Rentals / hall / products (not members):', 'إيجارات / قاعة / منتجات (غير أعضاء):') + '</b> ' + money(R.dueOth) + ' QAR — ' + t('not on the Due Payment screen', 'غير ظاهرة في شاشة المستحقات') + '</div>' + oth + '</div>',
     actions: [{ label: t('Close', 'إغلاق'), class: 'btn ghost', onclick: closeModal }],
   });
