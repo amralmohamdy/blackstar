@@ -21339,7 +21339,7 @@ PAGES.monthrec = (main) => {
     '</div>' +
     '<div id="mr-band" style="background:' + bandBg + ';color:#fff;border-radius:16px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.18)">' +
       '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + (R.bag == null ? t('Sum of the four boxes', 'مجموع الصناديق الأربعة') : t('Sum of the five boxes', 'مجموع الصناديق الخمسة')) + '</div><div id="mr-total" style="font-size:26px;font-weight:800">' + (R.have ? money(R.total) : '—') + '</div></div>' +
-      '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Total revenue', 'إجمالي الإيراد') + ' · ' + fmtMonth(ym) + '</div><div style="font-size:26px;font-weight:800">' + money(R.revenue) + '</div>' + ((R.early || R.advance || R.late) ? '<div style="font-size:11px;opacity:.92;line-height:1.5;margin-top:4px">' + (R.early ? '− ' + money(R.early) + ' ' + t('received in earlier months', 'استُلمت في أشهر سابقة') : '') + (R.early && R.advance ? ' · ' : '') + (R.advance ? '+ ' + money(R.advance) + ' ' + t('received now for later months', 'استُلمت الآن عن أشهر لاحقة') : '') + (R.late ? ' · − ' + money(R.late) + ' ' + t('received after the month', 'استُلمت بعد الشهر') : '') + ' = <b>' + money(R.revenueAdj) + '</b> ' + t('to account for', 'المطلوب تغطيته') + '</div>' : '') + '</div>' +
+      '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Total revenue', 'إجمالي الإيراد') + ' · ' + fmtMonth(ym) + '</div><div style="font-size:26px;font-weight:800">' + money(R.revenue) + '</div>' + ((R.early || R.advance || R.late || R.lateIn) ? '<div style="font-size:11px;opacity:.92;line-height:1.5;margin-top:4px">' + (R.early ? '− ' + money(R.early) + ' ' + t('received in earlier months', 'استُلمت في أشهر سابقة') : '') + (R.early && R.advance ? ' · ' : '') + (R.advance ? '+ ' + money(R.advance) + ' ' + t('received now for later months', 'استُلمت الآن عن أشهر لاحقة') : '') + (R.late ? ' · − ' + money(R.late) + ' ' + t('received after the month', 'استُلمت بعد الشهر') : '') + (R.lateIn ? ' · + ' + money(R.lateIn) + ' ' + t('received now for older months', 'استُلمت الآن عن أشهر أقدم') : '') + ' = <b>' + money(R.revenueAdj) + '</b> ' + t('to account for', 'المطلوب تغطيته') + '</div>' : '') + '</div>' +
       '<div><div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;opacity:.9">' + t('Difference', 'الفرق') + '</div><div id="mr-diff" style="font-size:26px;font-weight:800">' + (R.have ? (R.match ? '✓ ' + t('Matched', 'متطابق') : (R.diff > 0 ? '▲ ' : '▼ ') + money(Math.abs(R.diff))) : '—') + '</div></div>' +
     '</div>' +
     (settled ? '<div class="card" style="margin-top:12px;padding:12px 16px;border-inline-start:4px solid #16a34a">🤝 <b>' + t('Settled', 'تمت تسوية الفرق') + '</b> · ' + fmtDate(settled.at.slice(0, 10)) + (settled.by ? ' · ' + escapeHtml(settled.by) : '') + ' · ' + t('difference', 'الفرق') + ' ' + money(settled.diff) + ' — ' + escapeHtml(settled.note) + '</div>' : '') +
@@ -23731,6 +23731,16 @@ window._salAddPay = function(coachId, monthKey) {
       return;
     }
     parts = [{ method: (($('#sp-add-method') || {}).value) || 'cash', amount }];
+  }
+  // v6.1204 — confirm before paying more than what is due
+  const _before = computeMonthlyPay(coachId, monthKey);
+  if (_before) {
+    const _agreed = (target != null && !isNaN(target)) ? target : (Number(_before.paidTarget) || 0) + ((settle && !_salPaidRec(coachId, monthKey)) ? settleablePendingFor(coachId, monthKey).amount : 0);
+    const _due = Math.max(0, _agreed - (Number(_before.paidTotal) || 0));
+    const _now = parts.reduce((s, x) => s + x.amount, 0);
+    if (_now - _due > 1 && !confirm(t(
+      `${c ? c.name : ''}: due now ${fmt(_due)} QAR, you are paying ${fmt(_now)} QAR (${fmt(_now - _due)} extra). Continue?`,
+      `${c ? c.name : ''}: المستحق الآن ${fmt(_due)} ر.ق وأنت تدفع ${fmt(_now)} ر.ق (زيادة ${fmt(_now - _due)}). متأكد؟`))) return;
   }
   const rec = _salEnsureRec(coachId, monthKey, target, settle);
   if (rec.lateIncluded == null && !(rec.payments || []).length) rec.lateIncluded = (computeMonthlyPay(coachId, monthKey) || {}).lateIn || 0;   // v6.1168
