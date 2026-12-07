@@ -135,7 +135,7 @@
   // Refresh the local emergency cache from CONFIRMED cloud data (only after a
   // successful SERVER read). Superseded legacy keys are dropped.
   function _refreshLocalFromCloud(data) {
-    if (!data) return;
+    if (!data || window.__deviceWiped) return;
     try {
       const persistable = { ...data };
       for (const k of DEVICE_ONLY) delete persistable[k];
@@ -1416,6 +1416,14 @@
           throw new Error('Sign-in failed: ' + (e.message || code));
         }
       },
+      // v6.1202 — true when every write queued in the SDK has been acknowledged by the server (8 s limit)
+      async allWritesSent() {
+        try { return await Promise.race([db.waitForPendingWrites().then(() => true), new Promise(res => setTimeout(() => res(false), 8000))]); }
+        catch (_) { return false; }
+      },
+      async clearCloudCache() {
+        try { await db.terminate(); await db.clearPersistence(); } catch (e) { console.warn('[Storage] cloud cache not cleared (another tab open?)', (e && e.code) || e); }
+      },
       async signOut() { while (_unsubs.length) { try { _unsubs.pop()(); } catch (_) {} } await auth.signOut().catch(() => {}); lastUser = null; },
       currentUser() { if (lastUser) return lastUser; const u = auth.currentUser; if (u) lastUser = { email: u.email, uid: u.uid, isAdmin: true }; return lastUser; },
       async updatePassword(newPassword) {
@@ -1480,7 +1488,7 @@
       available,
       // Take a snapshot now. `force` bypasses the throttle (used on unload / manual).
       async snapshot(state, reason, force) {
-        if (!available() || !state) return null;
+        if (!available() || !state || window.__deviceWiped) return null;
         try {
           const now = Date.now();
           // v6.646: "exit" (tab hidden / page closing) is forced but fires 3× per tab switch (visibilitychange, pagehide,
@@ -1501,6 +1509,7 @@
           return now;
         } catch (e) { console.warn('[backups] snapshot failed (non-fatal):', e); return null; }
       },
+      async clear() { try { const os = await _tx('readwrite'); await new Promise(res => { const rq = os.clear(); rq.onsuccess = () => res(); rq.onerror = () => res(); }); } catch (_) {} },
       async list() { try { return (await getAll()).sort((a, b) => b.ts - a.ts).map(({ data, ...meta }) => meta); } catch (_) { return []; } },
       async get(ts) { try { return (await getAll()).find(x => x.ts === ts) || null; } catch (_) { return null; } },
     };
@@ -1530,6 +1539,25 @@
       try { LocalBackups.snapshot(state, 'save'); } catch (_) {}   // throttled + deduped + non-blocking
       if (activeBackend.isCloud) { clearTimeout(saveTimer); saveTimer = setTimeout(() => { activeBackend.save(pendingState); pendingState = null; }, SAVE_THROTTLE_MS); }
       else activeBackend.save(state);
+    },
+    // v6.1202 — LOGOUT on a shared device. Call BEFORE signOut: waits for unsent changes; false = something is still only here.
+    async everythingSent() {
+      if (!activeBackend || !activeBackend.isCloud) return false;
+      try {
+        this.flushPending();
+        for (let i = 0; i < 16 && this.hasUnsavedCloud(); i++) await new Promise(res => setTimeout(res, 500));
+        if (this.hasUnsavedCloud() || readPendingJournal() || this.cloudWriteBlocked()) return false;
+        return !!(activeBackend.allWritesSent && await activeBackend.allWritesSent());
+      } catch (_) { return false; }
+    },
+    // Call AFTER signOut and only when everythingSent() was true. Preferences (language, theme, device name) stay.
+    async wipeDeviceData(opts) {
+      window.__deviceWiped = true;
+      clearTimeout(saveTimer); saveTimer = null; pendingState = null;
+      for (const k of [LS_KEY, ...LS_LEGACY_KEYS, 'bs_sync_conflicts', 'blackstars-session-log']) { try { localStorage.removeItem(k); } catch (_) {} }
+      try { sessionStorage.clear(); } catch (_) {}
+      if (opts && opts.backups) await LocalBackups.clear();   // the admin keeps the device's recovery history
+      if (activeBackend && activeBackend.clearCloudCache) await activeBackend.clearCloudCache();
     },
     saveNow(state) { clearTimeout(saveTimer); activeBackend.save(state); pendingState = null; },
     // WRITE-THROUGH confirm: flush the latest queued state NOW and resolve once the cloud

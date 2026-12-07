@@ -122,6 +122,12 @@ service cloud.firestore {
       return (resource == null)
         || resource.data.get('settings', {}).get('userRoles', {}).size() == 0;
     }
+    // v6.1202 — a login the CLUB KNOWS: staff, a mobile-number login (the app creates members that way) or an e-mail in the role map.
+    // A stranger who registered himself with any other e-mail reads nothing (before, he could read the club document: role map, settings).
+    function isKnownUser() {
+      return request.auth != null && request.auth.token.email != null
+        && (isStaff() || _digitLogin() || (request.auth.token.email.lower() in _userRoles()));
+    }
     // Collections a MEMBER portal login may read. Everything else — invoices/
     // revenue, expenses, salaries, cashCounts, sales, coaches (pay), families,
     // membershipTransfers, notes, rentals, trials, drivers, products, auditLog — is
@@ -139,7 +145,7 @@ service cloud.firestore {
       return d.get('loginKeys', []).hasAny(_myLoginKeys());
     }
     function memberCanRead(collection, d) {
-      return memberReadable(collection) && (collection != 'members' || memberOwns(d));
+      return isKnownUser() && memberReadable(collection) && (collection != 'members' || memberOwns(d));
     }
     // v6.870 — what a RECEPTIONIST may not touch on the server: pay (the salaries collection), hard deletes of money records
     // (invoices / expenses / salaries / sales — the app soft-deletes, so a real delete is tampering) and the safeguard settings.
@@ -174,7 +180,7 @@ service cloud.firestore {
     }
 
     match /clubs/{clubId} {
-      allow read:  if request.auth != null;   // parent meta doc (settings / camp schedule)
+      allow read:  if isKnownUser();   // parent meta doc (settings / camp schedule)
       // Staff may write the club meta doc (settings, camp schedule, sport list, prices…), BUT
       // changing the ROLE MAP is admin-only — otherwise any staff login could escalate itself.
       // A coach never writes the club meta doc (settings, prices, the role map…).

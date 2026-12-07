@@ -605,7 +605,7 @@ window.coachTargetDetail = function(coachId, ym) {
 // v6.1185 — a merged invoice: a payment stays on the line(s) of the invoice it was made on (found by its pid)
 function mergedPaymentLines(inv, p) {
   if (!p || !p.pid || !inv.lineItems) return null;
-  const src = (state.invoices || []).find(x => x && x.deleted && x.mergedInto === inv.id && (x.payments || []).some(q => q && q.pid === p.pid));
+  const src = mergedSourcesOf(inv.id).find(x => (x.payments || []).some(q => q && q.pid === p.pid));
   if (!src) return null;
   const left = inv.lineItems.slice(), found = [];
   for (const w of ((src.lineItems || []).length ? src.lineItems : [{ sport: null, price: src.amount }])) {
