@@ -296,6 +296,8 @@
     async clearLock() {},
     onLockChange() {},
     async signIn(email, password) {
+      // v6.1200 — a real (cloud-configured) site that could not load Firebase must not open with the built-in local password
+      if (cloudSiteWithoutCloud()) throw new Error('Cannot reach the cloud. Check the internet connection and reload the page.');
       if ((email === 'admin' || email === 'admin@blackstars.qa') && password === 'admin123') { lastUser = { email, uid: 'local-admin', isAdmin: true }; return lastUser; }
       throw new Error('Invalid credentials');
     },
@@ -309,6 +311,13 @@
     async fetchMeta() { return null; },
     cloudWriteBlocked() { return false; },
   };
+
+  // v6.1200 — true on a published site that has a Firebase config (local development on localhost / a file stays as it was)
+  function cloudSiteWithoutCloud() {
+    const cfg = window.FIREBASE_CONFIG || {};
+    const host = (typeof location !== 'undefined' && location.hostname) || '';
+    return !!cfg.apiKey && !!host && !['localhost', '127.0.0.1', '[::1]'].includes(host);
+  }
 
   // ─── Firebase backend (MULTI-DOCUMENT) ──────────────────────────────────────
   function buildFirebaseBackend() {

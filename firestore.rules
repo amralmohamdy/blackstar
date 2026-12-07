@@ -178,7 +178,8 @@ service cloud.firestore {
       // Staff may write the club meta doc (settings, camp schedule, sport list, prices…), BUT
       // changing the ROLE MAP is admin-only — otherwise any staff login could escalate itself.
       // A coach never writes the club meta doc (settings, prices, the role map…).
-      allow write: if isFullStaff() && (_rolesUnchanged() || isAdmin() || _rolesEmptyBefore())
+      // v6.1200 — create / update only: nobody (not even an admin session) can delete the whole club document
+      allow create, update: if isFullStaff() && (_rolesUnchanged() || isAdmin() || _rolesEmptyBefore())
                    && (!isReception() || _protectedSettingsUnchanged());   // v6.870 — reception cannot lift the month lock, change the PIN, the audit switch or the default role
 
       // AUDIT TRAIL is IMMUTABLE (req #8): STAFF may CREATE + READ audit entries, but
@@ -195,7 +196,14 @@ service cloud.firestore {
       // so all logins are captured; only STAFF can read the log; append-only (no edits/deletes).
       match /loginLogs/{docId} {
         allow read:   if isFullStaff();
-        allow create: if request.auth != null;
+        // v6.1199 — a row is a small record of strings (the app writes id,email,name,role,at,device,ua): size-capped so a signed-in user cannot park script or bulk in the log
+        allow create: if request.auth != null
+                      && request.resource.data.size() <= 12
+                      && request.resource.data.get('role', '') is string && request.resource.data.get('role', '').size() <= 40
+                      && request.resource.data.get('email', '') is string && request.resource.data.get('email', '').size() <= 120
+                      && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 120
+                      && request.resource.data.get('device', '') is string && request.resource.data.get('device', '').size() <= 120
+                      && request.resource.data.get('ua', '') is string && request.resource.data.get('ua', '').size() <= 300;
         allow update, delete: if false;
       }
 

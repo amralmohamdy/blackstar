@@ -1275,7 +1275,14 @@ function exportDashboardCSV() {
   toast('Exported dashboard.csv');
 }
 
+// v6.1200 — a CSV cell that Excel would run as a formula is prefixed with ' (negative numbers and +974 phones are left alone)
+function csvSafe(text) {
+  return String(text)
+    .replace(/(^﻿?|,|\n)"([=@\t\r]|[+\-](?![\d.\s",]))/g, '$1"\'$2')
+    .replace(/(^﻿?|,|\n)([=@])/g, '$1\'$2');
+}
 function downloadFile(filename, content, mime = 'text/plain') {
+  if (/csv/i.test(mime) && typeof content === 'string') content = csvSafe(content);
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = el('a', { href: url, download: filename, style: { display: 'none' }});
@@ -3046,9 +3053,9 @@ function viewMember(id) {
           let delBtn = '';
           if (canQuick) {
             delBtn = ` <button onclick="event.stopPropagation();deleteSubscription(${m.id}, '${sid}')" title="${hasTwin ? 'Delete this DUPLICATE period (attendance stays on the identical one)' : 'Delete this subscription period (0 attended) — fixes a duplicate or a not-started entry'}" style="background:transparent;border:0;color:var(--red);opacity:.85;cursor:pointer;padding:0 3px;font-size:13px">🗑</button>`;
-          } else if (isAdmin && sid) {
-            // FULL delete: a completed / attended sport — also removes its attendance.
-            delBtn = ` <button onclick="event.stopPropagation();deleteSportFull(${m.id}, '${sid}')" title="Delete this sport from the member — also removes its attendance + linked invoice (admin, permanent)" style="background:transparent;border:0;color:var(--red);opacity:.85;cursor:pointer;padding:0 3px;font-size:13px">🗑</button>`;
+          } else if ((isAdmin || currentRole() === 'receptionist') && sid) {   // v6.1196 — reception too
+            // FULL delete: a completed / attended sport (the attendance marks stay).
+            delBtn = ` <button onclick="event.stopPropagation();deleteSportFull(${m.id}, '${sid}')" title="Delete this sport from the member — removes its package + linked invoice line (attendance marks stay, permanent)" style="background:transparent;border:0;color:var(--red);opacity:.85;cursor:pointer;padding:0 3px;font-size:13px">🗑</button>`;
           }
           const badge = cls === 'transferred'
             ? `<span class="badge" ${((s.transferredToId != null) && (state.members || []).some(x => x && x.id === s.transferredToId)) ? `onclick="event.stopPropagation();viewMember(${s.transferredToId})" ` : ''}style="background:rgba(14,165,233,.16);color:#0369a1;font-weight:700;${((s.transferredToId != null) && (state.members || []).some(x => x && x.id === s.transferredToId)) ? 'cursor:pointer;text-decoration:underline' : ''}" title="${((s.transferredToId != null) && (state.members || []).some(x => x && x.id === s.transferredToId)) ? t('Click to open his profile — ', 'اضغط لفتح ملفه — ') : ''}${t('Transferred to', 'منقول إلى')} ${escapeHtml(s.transferredToName || '')}${s.transferredAt ? ' · ' + fmtDate(String(s.transferredAt).slice(0, 10)) : ''} — ${t('the classes attended stay here; the remaining classes moved to him', 'الحصص المحضورة تبقى هنا؛ والباقي انتقل إليه')}">↗ ${t('transferred', 'منقول')} → ${escapeHtml(s.transferredToName || '')}</span>`
@@ -3250,7 +3257,7 @@ function viewMember(id) {
             for (const e of (m.enrollments || [])) { if (e.sport && !seen.has(e.sport)) { seen.add(e.sport); sports.push({ sport: e.sport, coachId: e.coachId, price: e.price }); } }
             if (m.sport && !seen.has(m.sport)) sports.push({ sport: m.sport, coachId: m.coachId, price: m.price });
             if (sports.length < 1) return '';
-            return `<div class="mt-1" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${sports.map(e => `<span class="badge blue" style="display:inline-flex;align-items:center;gap:6px" title="${escapeHtml(coachName(e.coachId))}">${escapeHtml(e.sport)}${isViewerRole() ? '' : ` · ${fmt(e.price)} QAR`}${currentRole() === 'admin' ? ` <button onclick="event.stopPropagation();closeModal();deleteMemberSport(${m.id}, ${JSON.stringify(e.sport).replace(/"/g, '&quot;')})" title="Permanently remove this sport from this member's history" style="background:transparent;border:0;color:#fff;opacity:.75;cursor:pointer;padding:0;font-size:11px;line-height:1">🗑</button>` : ''}</span>`).join('')}</div>`;
+            return `<div class="mt-1" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${sports.map(e => `<span class="badge blue" style="display:inline-flex;align-items:center;gap:6px" title="${escapeHtml(coachName(e.coachId))}">${escapeHtml(e.sport)}${isViewerRole() ? '' : ` · ${fmt(e.price)} QAR`}${currentRole() === 'admin' ? ` <button onclick="event.stopPropagation();closeModal();deleteMemberSport(${m.id}, ${escapeHtml(JSON.stringify(e.sport))})" title="Permanently remove this sport from this member's history" style="background:transparent;border:0;color:#fff;opacity:.75;cursor:pointer;padding:0;font-size:11px;line-height:1">🗑</button>` : ''}</span>`).join('')}</div>`;
           })()}
           ${m.siblingGroup ? `<div class="text-mute" style="font-size:11px;margin-top:4px">👨‍👩‍👧 Split from group registration: "${escapeHtml(m.siblingGroup)}"</div>` : ''}
           ${(m.renewalsBySport && Object.keys(m.renewalsBySport).length) ? `<div class="mt-1" style="display:flex;flex-wrap:wrap;gap:6px">${Object.entries(m.renewalsBySport).map(([sp, c]) => `<span class="badge" style="background:rgba(242,163,60,.15);color:var(--accent-2)" title="Renewed ${c} time${c>1?'s':''}">🔄 ${escapeHtml(sp)}: ${c}</span>`).join('')}</div>` : ''}
@@ -3383,7 +3390,7 @@ function viewMember(id) {
               <div class="text-mute" style="font-size:11px">${info.subs} record${info.subs === 1 ? '' : 's'}${info.paid > 0.001 ? ` · ${fmt(info.paid)} QAR counted in Paid` : ''}</div>
             </div>
             <button class="btn ghost sm" style="color:var(--red);border-color:var(--red);flex-shrink:0"
-              onclick="event.stopPropagation();closeModal();deleteMemberSport(${id}, ${JSON.stringify(sp).replace(/"/g, '&quot;')})"
+              onclick="event.stopPropagation();closeModal();deleteMemberSport(${id}, ${escapeHtml(JSON.stringify(sp))})"
               title="Permanently remove this sport from this member (reduces Paid, reverses commission — no refund record)">🗑 Remove</button>
           </div>
         `;
@@ -4057,7 +4064,7 @@ function memberSportPeriodsReadonlyHtml(m, rows) {
     const paid = paidMap.has(s) ? paidMap.get(s) : (Number(s.amountPaid) || 0);
     const price = priceOut.has(s) ? priceOut.get(s) : null;
     const st = s.switchedAwayTo ? t('switched', 'محوّل') : (s.end && s.end < TODAY ? t('past', 'منتهية') : t('current', 'حالية'));
-    const btn = (canEdit && sid) ? `<button type="button" class="btn ghost sm" onclick="closeModal();editSubscription(${m.id}, '${escapeHtml(String(sid))}')" title="${t('Edit this period: price · classes · coach · status', 'تعديل هذه الفترة: السعر · الحصص · المدرب · الحالة')}" style="padding:1px 7px;color:var(--blue);margin-left:6px">✎</button>` : '';
+    const btn = (canEdit && sid) ? `<button type="button" class="btn ghost sm" onclick="closeModal();editSubscription(${m.id}, ${escapeHtml(JSON.stringify(String(String(sid))))})" title="${t('Edit this period: price · classes · coach · status', 'تعديل هذه الفترة: السعر · الحصص · المدرب · الحالة')}" style="padding:1px 7px;color:var(--blue);margin-left:6px">✎</button>` : '';
     return `<tr><td style="${cell};font-weight:600">${escapeHtml(s.activity)} ${btn}</td><td style="${cell}">${escapeHtml(s.coach || ((s.coachId != null && typeof coachName === 'function') ? coachName(s.coachId) : '') || '—')}</td><td style="${cell}">${s.start ? fmtDate(s.start) : '—'} → ${s.end ? fmtDate(s.end) : '—'}</td><td style="${cell}">${att}/${total || 0}</td><td style="${cell};text-align:right">${price != null ? fmt(price) : '—'} / ${paid ? fmt(paid) : '—'}</td><td style="${cell}"><span class="badge">${st}</span></td></tr>`;
   }).join('');
   const noSub = (rows || []).filter(r => r && r._ro && !subs.some(s => (s.activity || '') === r.sport));
@@ -6861,9 +6868,15 @@ PAGES.trash = (main) => {
     window.ensureAuditLog().then(() => { try { if (state.route === 'trash') PAGES.trash(main); } catch (_) {} });
   }
 
+  // v6.1200 — one pass over the audit trail (it was filtered + sorted once per archived row)
+  const _lastArch = new Map();
+  for (const a of (state.auditLog || [])) {
+    if (!a || (a.action !== 'member.archive' && a.action !== 'invoice.delete')) continue;
+    const k = a.action + '|' + String(a.recId), prev = _lastArch.get(k);
+    if (!prev || String(a.ts || '').localeCompare(String(prev.ts || '')) > 0) _lastArch.set(k, a);
+  }
   const _whoArchived = (recId, action) => {
-    const hit = (state.auditLog || []).filter(a => a.action === action && String(a.recId) === String(recId))
-      .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')))[0];
+    const hit = _lastArch.get(action + '|' + String(recId));
     return hit ? (hit.userName || hit.user || '') : '';
   };
 
@@ -11634,7 +11647,7 @@ PAGES.payanalysis = (main) => {
   const rows = applyFilters(rowsAll).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.id - a.id));
 
   // ── Totals (on the FILTERED set, excluding switch-credit) ──
-  const paidRows = rows.filter(r => !r.isCredit);
+  const paidRows = rows.filter(r => !r.isCredit || (Number(r.value) || 0) < 0);   // v6.1199 — a refund / correction row (negative) reduces the totals; a switch-credit's positive row is still left out
   const byMethod = { cash: 0, card: 0, transfer: 0, fawran: 0 };
   paidRows.forEach(r => { if (byMethod[r.method] != null) byMethod[r.method] += r.value; });
   // Fawran is a bank-transfer service, so it counts within "transfer" money for the
@@ -15047,13 +15060,14 @@ PAGES.invoices = (main) => {
           // with no ledger, so it read as "paid in full, undated" even when a source was unpaid, and the real payment dates were lost.
           merged.payments = [];
           for (const iv of invs) {
-            if (Array.isArray(iv.payments)) iv.payments.forEach(p => merged.payments.push(Object.assign({}, p)));
+            if (Array.isArray(iv.payments)) { uniqueMergedPids(merged.payments, iv.payments, iv.id); iv.payments.forEach(p => merged.payments.push(Object.assign({}, p))); }
             else { const _lp = (typeof invoicePaid === 'function') ? Math.round(invoicePaid(iv) * 100) / 100 : 0; if (_lp > 0) merged.payments.push({ date: iv.date, month: String(iv.date || '').slice(0, 7), amount: _lp, method: iv.method || 'cash', pid: 'recon:' + iv.id, _recon: true }); }
           }
           merged.amountPaid = Math.round(merged.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0) * 100) / 100;
           const _mnow = new Date().toISOString();
           for (const i of state.invoices) { if (selected.has(i.id)) { i.deleted = true; i.deletedAt = _mnow; i.mergedInto = merged.id; } }
           state.invoices.push(merged);
+          try { repointMemberSubs(custId, refs.slice(1), merged.ref); } catch (_) {}   // v6.1197
           audit('invoice.merge', `invoice:${merged.id}`, `Merged ${invs.length} invoices (${refs.join(', ')}) into ${merged.ref} · ${fmt(totalAmt)} QAR`, { customerId: custId, refs, total: totalAmt });
           selected.clear();
           closeModal();
@@ -16868,7 +16882,7 @@ function _gliSubsHtml(m) {
       <input type="checkbox" class="gli-sub" value="${escapeHtml(String(sid))}" />
       <span style="flex:1;font-size:12px"><b>${escapeHtml(s.activity)}</b> <span class="text-mute">${escapeHtml(s.coach || coachName(s.coachId) || '—')}</span><br><span class="text-mute" style="font-size:11px">${s.start ? fmtDate(s.start) : '—'} → ${s.end ? fmtDate(s.end) : '—'} · ${gone}${s.totalClasses ? ' · ' + s.totalClasses + ' ' + t('classes', 'حصة') : ''}</span></span>
       <span class="num" style="font-size:12px;font-weight:700;white-space:nowrap">${fmt(paid)}${price != null && Math.abs(price - paid) > 0.5 ? ` <span class="text-mute" style="font-weight:500">/ ${fmt(price)}</span>` : ''}</span>
-      <button type="button" class="btn ghost sm" onclick="event.preventDefault();printMemberSubInvoicePDF(${m.id}, '${escapeHtml(String(sid))}')" title="${t('Invoice for this package only', 'فاتورة لهذه الباقة فقط')}">🧾</button></label>`;
+      <button type="button" class="btn ghost sm" onclick="event.preventDefault();printMemberSubInvoicePDF(${m.id}, ${escapeHtml(JSON.stringify(String(String(sid))))})" title="${t('Invoice for this package only', 'فاتورة لهذه الباقة فقط')}">🧾</button></label>`;
   }).join('');
   return `<div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
     <div style="padding:9px 10px;background:var(--surface-2);font-size:12.5px;font-weight:700">🧾 ${t('Invoice by subscription', 'فاتورة لكل اشتراك')} <span class="text-mute" style="font-weight:500">· ${subs.length} ${t('packages', 'باقات')}</span></div>
@@ -17728,7 +17742,7 @@ window.showProfilePicker = function (raw) {
   const list = (raw.members || []).filter(x => x && !x.deleted);
   if (!list.length) { toast(t('No members in this file', 'لا يوجد أعضاء في هذا الملف'), 'error'); return; }
   window.__profileRaw = raw;
-  const rows = q => { q = String(q || '').toLowerCase().trim(); const out = list.filter(x => !q || String(x.name || '').toLowerCase().includes(q) || String(x.nameArabic || '').includes(q) || String(x.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§')).slice(0, 60); return out.map(x => '<tr style="cursor:pointer" onclick="_profilePick(' + JSON.stringify(String(x.id)).replace(/"/g, '&quot;') + ')"><td>' + escapeHtml(x.name || '') + '</td><td class="text-mute">' + escapeHtml(x.phone || '') + '</td><td class="text-mute">' + (x.subscriptions || []).length + ' ' + t('pkg', 'باقة') + '</td></tr>').join('') || '<tr><td colspan="3" class="text-mute" style="padding:10px">' + t('No match', 'لا نتائج') + '</td></tr>'; };
+  const rows = q => { q = String(q || '').toLowerCase().trim(); const out = list.filter(x => !q || String(x.name || '').toLowerCase().includes(q) || String(x.nameArabic || '').includes(q) || String(x.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§')).slice(0, 60); return out.map(x => '<tr style="cursor:pointer" onclick="_profilePick(' + escapeHtml(JSON.stringify(String(x.id))) + ')"><td>' + escapeHtml(x.name || '') + '</td><td class="text-mute">' + escapeHtml(x.phone || '') + '</td><td class="text-mute">' + (x.subscriptions || []).length + ' ' + t('pkg', 'باقة') + '</td></tr>').join('') || '<tr><td colspan="3" class="text-mute" style="padding:10px">' + t('No match', 'لا نتائج') + '</td></tr>'; };
   window._profileSearch = v => { const tb = document.getElementById('pi-rows'); if (tb) tb.innerHTML = rows(v); };
   showModal({
     title: '📥 ' + t('Pick the member to import from this backup', 'اختر العضو للاستيراد من هذه النسخة') + (raw.exported ? ' · ' + fmtDate(String(raw.exported).slice(0, 10)) : ''),
@@ -18513,12 +18527,13 @@ window._efSplitSum = function() {
 // v6.876 — delete ONE wrong payment row of an invoice (admin). The row is checked against what the dialog showed, a delete tombstone stops a stale
 // device from bringing it back, the paid total is recomputed from the rows left, and the delete is logged. The dialog reopens on the fresh ledger.
 window._efDeletePayment = function (invId, idx, amount, date) {
-  if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
+  if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast(t('Admin or reception only', 'للمسؤول أو الاستقبال فقط'), 'error'); return; }   // v6.1197 — reception too (audited)
   const inv = (state.invoices || []).find(i => i && i.id === invId);
   const p = inv && Array.isArray(inv.payments) ? inv.payments[idx] : null;
   if (!p || Math.abs((Number(p.amount) || 0) - Number(amount)) > 0.001 || String(p.date || '').slice(0, 10) !== String(date)) { toast(t('The payment list changed — reopen the invoice', 'تغيّرت قائمة الدفعات — أعد فتح الفاتورة'), 'error'); return; }
   const lbl = (Number(p.amount) < 0 ? '−' : '') + fmt(Math.abs(Number(p.amount) || 0)) + ' QAR · ' + (p.method || '') + ' · ' + fmtDate(String(p.date || '').slice(0, 10));
   if (!confirm(t('Delete this payment entry?\n\n' + lbl + '\n\nThe invoice paid total, that month\'s cash and the cash drawer change. This is logged.', 'حذف قيد الدفع هذا؟\n\n' + lbl + '\n\nسيتغيّر إجمالي المدفوع وكاش ذلك الشهر والصندوق. يُسجَّل الحذف.'))) return;
+  if (inv.payments.reduce((x, q, j) => x + (j === idx ? 0 : (Number(q && q.amount) || 0)), 0) < -0.005) { toast(t('Cannot delete: the paid total would go below zero', 'لا يمكن الحذف: سيصبح المدفوع بالسالب'), 'error'); return; }   // v6.1197
   inv.payments.splice(idx, 1);
   try { if (typeof window._tombstoneEl === 'function') window._tombstoneEl(p, 'invoices:' + inv.id + ':payments'); } catch (_) {}
   inv.amountPaid = Math.round(inv.payments.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;
@@ -18612,7 +18627,7 @@ window.editInvoiceQuick = function(id) {
             </div>
             ${(_canChg && linkedExplicit.length > 1) ? `<button class="btn ghost sm" style="color:var(--red)" onclick="closeModal();removeInvoiceProduct(${inv.id}, ${_li})" title="${t('Remove this product from the invoice (back to stock)', 'حذف هذا المنتج من الفاتورة (يرجع للمخزون)')}">🗑 ${t('Delete', 'حذف')}</button>` : ''}
             ${_canChg ? `<button class="btn ghost sm" style="color:var(--accent-2)" onclick="closeModal();changeInvoiceProduct(${inv.id}, ${_li})" title="${t('Change this product / quantity / price', 'تغيير المنتج / الكمية / السعر')}">✏️ ${t('Change', 'تغيير')}</button>` : ''}
-            <button class="btn ghost sm" onclick="closeModal();window.navigate('invoices');setTimeout(()=>{const q=document.querySelector('#inv-search');if(q){q.value='${escapeHtml(item.name).replace(/'/g,"\\'")}';q.dispatchEvent(new Event('input'));}},200);" title="Filter invoices by this item">→</button>
+            <button class="btn ghost sm" onclick="closeModal();window.navigate('invoices');setTimeout(()=>{const q=document.querySelector('#inv-search');if(q){q.value=${escapeHtml(JSON.stringify(String(item.name)))};q.dispatchEvent(new Event('input'));}},200);" title="Filter invoices by this item">→</button>
           </div>
         `;
       }).join('')}
@@ -18629,7 +18644,7 @@ window.editInvoiceQuick = function(id) {
           <span class="num" style="font-weight:700;font-size:13px;${Number(p.amount) < 0 ? 'color:var(--red)' : ''}">${fmt(p.amount)} QAR</span>
           ${(() => { const _cur = normalizeMethod(p.method || inv.method); return `<select class="ef-pmethod" data-i="${i}" data-orig="${_cur}" title="${t('How this payment was made — change it to correct a wrong method', 'طريقة هذه الدفعة — غيّرها لتصحيح طريقة خاطئة')}" style="flex:0 0 auto;width:auto;padding:2px 6px;font-size:12px">${[['cash', 'Cash'], ['card', 'Card'], ['fawran', 'Fawran'], ['transfer', 'Transfer']].map(([v, l]) => `<option value="${v}" ${_cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; })()}
           ${p._correction || p._adj ? `<span class="text-mute" style="font-size:10px">${t('correction', 'تصحيح')}</span>` : ''}
-          ${currentRole() === 'admin' ? `<button type="button" class="btn ghost sm" style="color:var(--red);padding:2px 8px" title="${t('Delete this payment entry', 'حذف قيد الدفع هذا')}" onclick="_efDeletePayment(${inv.id}, ${i}, ${Number(p.amount) || 0}, '${String(p.date || '').slice(0, 10)}')">🗑</button>` : ''}</div>`).join('')}
+          ${(currentRole() === 'admin' || currentRole() === 'receptionist') ? `<button type="button" class="btn ghost sm" style="color:var(--red);padding:2px 8px" title="${t('Delete this payment entry', 'حذف قيد الدفع هذا')}" onclick="_efDeletePayment(${inv.id}, ${i}, ${Number(p.amount) || 0}, '${String(p.date || '').slice(0, 10)}')">🗑</button>` : ''}</div>`).join('')}
       </div>`
     : `<div class="text-mute" style="font-size:11.5px;margin:2px 0 8px">${t('No payment recorded yet — nothing to date.', 'لا توجد دفعة مسجلة بعد.')}</div>`;
   const _recepEdit = false;   // v6.912 — reception edits an invoice exactly like the admin (v6.865 hid the money fields)
@@ -18683,6 +18698,11 @@ window.editInvoiceQuick = function(id) {
       { label: 'Cancel', class: 'btn ghost', onclick: closeModal },
       { label: 'Save', class: 'btn primary', onclick: () => {
         // v6.1163 — D1: the typed total must not drop under what is already collected (refund first); checked before anything is changed
+        // v6.1200 — an emptied amount box or a missing / impossible date is refused (it used to save the invoice as 0 or with no month)
+        { const _rawAmt = String($('#ef-amt').value == null ? '' : $('#ef-amt').value).trim(), _d = String($('#ef-date').value || '');
+          if (_rawAmt === '' && invoiceTotal(inv) > 0) { toast(t('Enter the invoice amount', 'أدخل مبلغ الفاتورة'), 'error'); return; }
+          if (Number(_rawAmt) > 100000) { toast(t('The amount looks wrong', 'المبلغ يبدو خطأ'), 'error'); return; }
+          if (_d !== String(inv.date || '') && (!_d || sanityDateBad(_d, { future: 400, past: 1500 }))) { toast(t('Check the invoice date', 'راجع تاريخ الفاتورة'), 'error'); return; } }
         const _typedTotal = Math.round((parseFloat($('#ef-amt').value) || 0) * 100) / 100;
         const _totalChanged = Math.abs(_typedTotal - invoiceTotal(inv)) > 0.005;
         if (_totalChanged) {
@@ -19341,12 +19361,12 @@ window.printMemberSubInvoicePDF = function(memberId, sid, opts) {
   const lineItems = [];
   const usedRefs = [];   // v6.928 — the real invoice number(s) this printout is made from (it used to print a made-up INV-<member>-<SPORT>)
   let amount = 0, paid = 0, issueDate = sub.start || m.startDate || TODAY;
-  const _payRows = [], _methods = [];   // v6.1195 — the REAL payments (date + method) of the invoice(s), scaled to this sport's share: the printout no longer says Cash / the package start date
+  const _payRows = [], _methods = []; let _hdrMethod = '';   // v6.1195 — the REAL payments (date + method) of the invoice(s), scaled to this sport's share: the printout no longer says Cash / the package start date
 
   // Prefer THIS period's own invoice (sub.invoiceNumber). Otherwise fall back to any membership
   // invoice carrying this sport+coach, then to the enrollment. Only this sport's line(s) are kept.
   const linked = sub.invoiceNumber
-    ? (state.invoices || []).filter(iv => !iv.deleted && !iv.switchCredit && (iv.ref === sub.invoiceNumber || iv.invoiceNumber === sub.invoiceNumber))
+    ? (state.invoices || []).filter(iv => !iv.deleted && !iv.switchCredit && iv.customerId === memberId && (iv.ref === sub.invoiceNumber || iv.invoiceNumber === sub.invoiceNumber))
     : [];
   // v6.523: if this period HAD its own invoice but it's now deleted/missing, do NOT pool the member's
   // other same-sport packages (that would export the WRONG total — e.g. a member with three separate
@@ -19376,6 +19396,7 @@ window.printMemberSubInvoicePDF = function(memberId, sid, opts) {
     amount += lineSum;
     const ivAmt = Number(iv.amount) || 0, ivPaid = _paidOf(iv);
     paid += ivAmt > 0 ? Math.min(lineSum, ivPaid * (lineSum / ivAmt)) : (ivPaid > 0 ? lineSum : 0);
+    if (!_hdrMethod) _hdrMethod = (typeof invoiceMethodLabel === 'function' ? invoiceMethodLabel(iv) : '') || iv.method || '';
     { const _sh = ivAmt > 0 ? lineSum / ivAmt : 1; for (const p of invoicePaymentRowsDeduped(iv)) { const a = (Number(p.amount) || 0) * _sh; if (a > 0.0001) { _payRows.push({ amount: a, date: p.date || iv.date, method: p.method || iv.method }); const mt = String(p.method || iv.method || ''); if (mt && !_methods.includes(mt)) _methods.push(mt); } } }
     if (iv.date && iv.date < issueDate) issueDate = iv.date;
   }
@@ -19404,14 +19425,14 @@ window.printMemberSubInvoicePDF = function(memberId, sid, opts) {
   const startD = (first && first._period && first._period.start) || sub.start || issueDate;
   const temp = {
     id: tempId,
-    ref: (usedRefs.length ? (usedRefs.length > 3 ? usedRefs.slice(0, 3).join(' + ') + ' +' + (usedRefs.length - 3) : usedRefs.join(' + ')) : (sub.invoiceNumber || '')) || ('INV-' + String(m.id).padStart(4, '0') + '-' + (sport.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase() || 'SPORT')),   // v6.928 — the package's REAL invoice number first
+    ref: (usedRefs.length ? (usedRefs.length > 3 ? usedRefs.slice(0, 3).join(' + ') + ' +' + (usedRefs.length - 3) : usedRefs.join(' + ')) : (linkedGone ? '' : (sub.invoiceNumber || ''))) || ('INV-' + String(m.id).padStart(4, '0') + '-' + (sport.replace(/[^A-Za-z0-9]/g, '').slice(0, 5).toUpperCase() || 'SPORT')),   // v6.928 — the package's REAL invoice number first
     date: startD, month: String(startD).slice(0, 7),
     category: 'Membership', activityType: 'subscription',
     customerId: memberId, customerName: m.name, customerPhone: m.phone,
     sport, coach: first ? first.coach : (coachName(coachId) || ''), coachId: first ? first.coachId : coachId,
     amount, amountPaid: paid,
     payments: paid > 0 ? (() => { const sum = _payRows.reduce((a, p) => a + p.amount, 0); if (!_payRows.length || sum <= 0) return [{ amount: paid, date: startD }]; const k = paid / sum; return _payRows.map(p => ({ amount: Math.round(p.amount * k * 100) / 100, date: p.date, method: p.method })); })() : [],
-    method: _methods.length ? _methods.join(' + ') : undefined,
+    method: _methods.length ? _methods.join(' + ') : (_hdrMethod || undefined),
     lineItems, _synthetic: true, _singleSport: true,
   };
   state.invoices.push(temp);
@@ -20147,7 +20168,7 @@ window.printInvoicePDF = function(id, opts) {   // opts.returnHtml → give the 
       })()}
     </div>
     <div class="payment-method">
-      <span dir="ltr">Payment method: <strong>${escapeHtml(inv.method || 'Cash')}</strong></span> <span dir="rtl">طريقة الدفع</span>
+      <span dir="ltr">Payment method: <strong>${escapeHtml((typeof invoiceMethodLabel === 'function' && invoiceMethodLabel(inv)) || inv.method || 'Cash')}</strong></span> <span dir="rtl">طريقة الدفع</span>
       ${(() => {
         const rows = (Array.isArray(inv.payments) ? inv.payments : []).filter(p => p && Math.abs(Number(p.amount) || 0) > 0.0001);
         if (rows.length !== 1 || !(Number(rows[0].amount) > 0)) return '';
@@ -20997,7 +21018,7 @@ function _recMonths() {
   return [...new Set((state.invoices || []).filter(i => !i.deleted).flatMap(i => {
     const pays = Array.isArray(i.payments) && i.payments.length ? i.payments : [{ date: i.date }];
     return pays.map(p => String(p.date || i.date).slice(0, 7));
-  }).filter(Boolean))].sort().reverse();
+  }).filter(mo => /^\d{4}-\d{2}$/.test(mo)))].sort().reverse();   // v6.1199 — an invoice with no date gave the month "undefin" and the screens opened on it
 }
 
 // v6.718 — Month Reconciliation: cash in hand + due + expenses + cash in bank (typed by hand) must equal the month's revenue.
@@ -21241,6 +21262,10 @@ function monthReceiptsByMethod(ym) {
   const o = { cash: 0, card: 0, fawran: 0, transfer: 0 };
   for (const inv of (state.invoices || [])) {
     if (!inv || inv.deleted) continue;
+    if (!(Array.isArray(inv.payments) && inv.payments.length)) {   // v6.1197 — a legacy invoice with no payment rows counts in its own month, exactly as Dashboard / cashInMonth do
+      if (String(inv.month || '').slice(0, 7) === ym) { const pd = Number(invoicePaid(inv)) || 0; if (pd) { const k0 = normalizeMethod(inv.method); o[k0 in o ? k0 : 'transfer'] += pd; } }
+      continue;
+    }
     for (const p of invoicePaymentRowsDeduped(inv)) {
       if (!p || String(p.date || '').slice(0, 7) !== ym) continue;
       const k = normalizeMethod(p.method || inv.method);
@@ -25097,7 +25122,7 @@ PAGES.products = (main) => {
     const bg = worst === 'out' ? 'rgba(239,68,68,.15)' : worst === 'low' ? 'rgba(242,163,60,.15)' : 'rgba(16,185,129,.15)';
     const lbl = worst === 'ok' ? t('In stock', 'متوفر') : (nOut ? nOut + ' ' + t('out', 'نفد') : '') + (nOut && nLow ? ' · ' : '') + (nLow ? nLow + ' ' + t('low', 'منخفض') : '');
     return `
-        <tr style="cursor:pointer" onclick="showProductVariants('${escapeHtml(g.key).replace(/'/g, '&#39;')}')" title="${t('Click to see the SKUs', 'اضغط لعرض الأصناف')}">
+        <tr style="cursor:pointer" onclick="showProductVariants(${escapeHtml(JSON.stringify(String(g.key)))})" title="${t('Click to see the SKUs', 'اضغط لعرض الأصناف')}">
           <td class="text-mute num" style="width:34px;text-align:right">${n}</td>
           <td><div class="font-bold">${escapeHtml(items[0].name)} <span class="badge blue" style="font-size:10px">${items.length} SKUs</span></div><div class="text-mute" style="font-size:11px">SKU: ${items.map(p => escapeHtml(p.sku || '—')).join(' · ')}</div></td>
           <td><span class="badge">${escapeHtml(items[0].category || '—')}</span></td>
@@ -25106,7 +25131,7 @@ PAGES.products = (main) => {
           <td class="text-right" style="color:${col};font-weight:700">${stock}</td>
           ${isViewerRole() ? '' : `<td class="text-right num">${fmt(value)}</td>`}
           <td><span class="badge" style="background:${bg};color:${col};font-size:10px">${lbl}</span></td>
-          <td class="text-right" style="white-space:nowrap"><button class="btn ghost sm" onclick="event.stopPropagation();showProductVariants('${escapeHtml(g.key).replace(/'/g, '&#39;')}')">📋 ${t('SKUs', 'الأصناف')} (${items.length})</button></td>
+          <td class="text-right" style="white-space:nowrap"><button class="btn ghost sm" onclick="event.stopPropagation();showProductVariants(${escapeHtml(JSON.stringify(String(g.key)))})">📋 ${t('SKUs', 'الأصناف')} (${items.length})</button></td>
         </tr>`;
   }
   window.showProductVariants = function(key) {
@@ -26251,12 +26276,12 @@ PAGES.sports = (main) => {
             <span class="badge ${isEnabled ? 'active' : ''}" style="${!isEnabled ? 'background:var(--surface-2);color:var(--text-mute)' : ''}">${isEnabled ? '✓ Enabled' : '✗ Disabled'}</span>
           </td>
           <td class="text-right" style="white-space:nowrap">
-            <button class="btn ghost sm" onclick="moveSport('${escapeHtml(s.name)}', -1)" title="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button>
-            <button class="btn ghost sm" onclick="moveSport('${escapeHtml(s.name)}', 1)" title="Move down" ${idx === sports.length - 1 ? 'disabled' : ''}>↓</button>
-            <button class="btn ghost sm" onclick="editSport('${escapeHtml(s.name)}')" title="Rename">✏️</button>
-            ${(!isPrivateSport(s.name) && !isCampSport(s.name)) ? `<button class="btn ghost sm" onclick="makePrivateVariant('${escapeHtml(s.name)}')" title="Create a private (1:1) variant of this sport">🔒+</button>` : ''}
-            <button class="btn ghost sm" onclick="toggleSport('${escapeHtml(s.name)}')" title="${isEnabled ? 'Disable (hide from new registrations)' : 'Re-enable'}">${isEnabled ? '🚫' : '✅'}</button>
-            ${(usage === 0 && !hasHistory) ? `<button class="btn ghost sm" onclick="deleteSport('${escapeHtml(s.name)}')" title="Delete (only allowed when no one is registered)" style="color:var(--red)">🗑</button>` : `<button class="btn ghost sm" disabled title="Cannot delete — ${usage > 0 ? usage + ' members registered' : 'historical records reference this sport'}" style="opacity:.4">🔒</button>`}
+            <button class="btn ghost sm" onclick="moveSport(${escapeHtml(JSON.stringify(String(s.name)))}, -1)" title="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button>
+            <button class="btn ghost sm" onclick="moveSport(${escapeHtml(JSON.stringify(String(s.name)))}, 1)" title="Move down" ${idx === sports.length - 1 ? 'disabled' : ''}>↓</button>
+            <button class="btn ghost sm" onclick="editSport(${escapeHtml(JSON.stringify(String(s.name)))})" title="Rename">✏️</button>
+            ${(!isPrivateSport(s.name) && !isCampSport(s.name)) ? `<button class="btn ghost sm" onclick="makePrivateVariant(${escapeHtml(JSON.stringify(String(s.name)))})" title="Create a private (1:1) variant of this sport">🔒+</button>` : ''}
+            <button class="btn ghost sm" onclick="toggleSport(${escapeHtml(JSON.stringify(String(s.name)))})" title="${isEnabled ? 'Disable (hide from new registrations)' : 'Re-enable'}">${isEnabled ? '🚫' : '✅'}</button>
+            ${(usage === 0 && !hasHistory) ? `<button class="btn ghost sm" onclick="deleteSport(${escapeHtml(JSON.stringify(String(s.name)))})" title="Delete (only allowed when no one is registered)" style="color:var(--red)">🗑</button>` : `<button class="btn ghost sm" disabled title="Cannot delete — ${usage > 0 ? usage + ' members registered' : 'historical records reference this sport'}" style="opacity:.4">🔒</button>`}
           </td>
         </tr>
       `;
@@ -28224,7 +28249,7 @@ PAGES.attendance = (main) => {
         // completed package, not renewed yet
         const _done = (String(status).toLowerCase() === 'completed' || (sess && sess.left === 0)) && !_subs3.some(s => String(s.start || '').slice(0, 10) > cell.iso);
         if (_uncovered || _done || String(status).toLowerCase() === 'expired') {
-          const _q = v => JSON.stringify(v).replace(/"/g, '&quot;');
+          const _q = v => escapeHtml(JSON.stringify(v));
           _dueBtn += '<button type="button" onclick="_attRenewNow(' + _m3.id + ',' + _q(_b3) + ',' + (_uncovered ? _q(cell.iso) : 'null') + ')" style="width:100%;margin-top:14px;padding:13px 16px;font-size:15px;font-weight:800;border:none;border-radius:12px;color:#fff;cursor:pointer;background:linear-gradient(135deg,#ef4444,#dc2626)">🔄 ' + escapeHtml(t('Renew now', 'تجديد الآن')) + (_uncovered ? ' · ' + escapeHtml(t('starts ', 'يبدأ ')) + escapeHtml(fmtDate(cell.iso)) : '') + '</button>';
           if (typeof isRealPhone === 'function' && isRealPhone((typeof welcomeContactPhone === 'function') ? welcomeContactPhone(_m3) : _m3.phone)) {
             const _le = _subs3.map(s => subCoverEnd(s)).filter(Boolean).sort().pop() || '';
@@ -28542,7 +28567,7 @@ PAGES.attendance = (main) => {
   // dead, non-clickable cell: the desk must always be able to log a class and see the reason, not be
   // silently blocked. Marking still writes THIS row's own cell key, so no double-count.
   const _attOnclick = (memberId, sport, day, mark) => {
-    const sportEsc = sport.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    const sportEsc = sport.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
     return `window._attMark(${memberId}, '${sportEsc}', ${day}, ${mark === 'Y' ? "'Y'" : 'null'})`;
   };
   // v6.905 — a coach can LOOK at the past days but only marks today: any other day's cell is a plain read-only cell
@@ -28680,7 +28705,7 @@ PAGES.attendance = (main) => {
         const renewBadge2 = needsRenewal2 ? `<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(245,158,11,.18);color:var(--accent-2);margin-left:4px" title="Paid up but membership expired — offer a renewal">🔄 ${t('RENEW', 'تجديد')}</span>` : '';
         const unpaidBadge2 = _due2 > 0.5 ? `<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(242,96,96,.15);color:var(--red);margin-left:4px" title="Not fully paid — ${fmt(_due2)} QAR due">💳 ${t('UNPAID', 'غير مدفوع')}</span>` : '';
         const rowStyle2 = hist ? 'background:rgba(120,120,140,.10);opacity:.7' : needsRenewal2 ? 'background:rgba(245,158,11,.10);box-shadow:inset 3px 0 0 var(--accent-2)' : (isExpired ? 'background:rgba(120,120,140,.06)' : '');
-        const sportEsc = sport.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const sportEsc = sport.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         return `<tr style="${rowStyle2}">
             <td class="att-name-cell" title="${escapeHtml(m.name)} · ${escapeHtml(sport)}${_due2 > 0.5 ? ' · ' + fmt(_due2) + ' QAR due' : ''}">
               <div style="font-weight:600;display:flex;align-items:center;gap:4px;min-width:0;${isExpired || hist ? 'color:var(--text-mute)' : ''}">${memberPhotoImg(m, 26)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${escapeHtml(m.name)}</span><span style="flex:none;white-space:nowrap">${_isMixedRow ? '<span class="badge" style="font-size:9px;padding:1px 6px;background:rgba(59,130,246,.15);color:var(--blue)">🎯 ' + t('Mixed', 'مختلط') + '</span>' : ''}${statusBadge}${histBadge}${renewBadge2}${unpaidBadge2}</span></div>
@@ -28738,7 +28763,7 @@ PAGES.attendance = (main) => {
       const _mixPlanned = _isMixedRow ? (((m.subscriptions || []).filter(s => (s.activity || '') === MIXED).slice(-1)[0] || {}).totalClasses || 0) : 0;
       let total = _isMixedRow ? (parseInt(_mixPlanned) || y) : 0;   // v6.803 — regular rows: the package's classes (set below), no N to divide by
       let rate = 0;
-      const sportEsc = sport.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+      const sportEsc = sport.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
       const status = memberStatus(m);
       const isExpired = status === 'Expired';
       const isCompleted = status === 'Completed';
@@ -29992,7 +30017,7 @@ PAGES.history = (main) => {
 
         ${(m.freezes || []).filter(f => f && f.partial && !f.endedEarly && f.start <= TODAY && TODAY <= f.end).map(f => `<div style="background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.4);border-radius:8px;padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:12px">
           <div style="font-size:22px">❄️</div><div style="flex:1"><div style="font-weight:700;color:var(--blue)">${escapeHtml((f.sports || []).join(', '))} ${t('frozen until', 'مجمّد حتى')} ${fmtDate(f.end)}</div><div class="text-mute" style="font-size:12px">${t('The other sports keep running', 'باقي الرياضات مستمرة')}${f.reason ? ' · "' + escapeHtml(f.reason) + '"' : ''}</div></div>
-          ${canManageFreeze() ? `<button class="btn ghost sm" onclick="unfreezeSports(${m.id}, '${escapeHtml(f.id)}')" title="${t('End this freeze early', 'إنهاء هذا التجميد مبكراً')}">⏯ ${t('Unfreeze', 'إلغاء التجميد')}</button>` : ''}</div>`).join('')}
+          ${canManageFreeze() ? `<button class="btn ghost sm" onclick="unfreezeSports(${m.id}, ${escapeHtml(JSON.stringify(String(f.id)))})" title="${t('End this freeze early', 'إنهاء هذا التجميد مبكراً')}">⏯ ${t('Unfreeze', 'إلغاء التجميد')}</button>` : ''}</div>`).join('')}
         ${(() => {
           const isFrozen = m.currentFreezeUntil && TODAY <= m.currentFreezeUntil;
           if (!isFrozen) return '';
@@ -31805,7 +31830,7 @@ window.addRenewal = function(memberId, opts) {   // opts.start / opts.sport (v6.
         ${quickPicks}
         <div class="text-mute" style="font-size:10px">This member is enrolled in ${enrolledUnique.length} sports. Pick one to renew — you can renew it even if the classes aren't finished yet.</div>
       </div>` : ''}
-      <div style="margin:0 0 14px"><button type="button" id="rn-addmore" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 14px;border:2px dashed var(--green);border-radius:12px;background:rgba(16,185,129,.09);color:var(--text);cursor:pointer;font-family:inherit" onclick="closeModal();window.addRenewalMulti(state.members.find(x => x.id === ${m.id}), ${JSON.stringify(enrolledUnique).replace(/"/g, '&quot;')}, { addNew: true })"><span style="flex:none;width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:20px;font-weight:700;line-height:1">+</span><span><span style="display:block;font-weight:800;font-size:14px;color:var(--green)">${t('Add another sport', 'إضافة رياضة أخرى')}</span><span style="display:block;font-size:11.5px;color:var(--text-mute);margin-top:1px">${t('Renew one more sport — new or already enrolled — on the same invoice', 'جدّد رياضة إضافية — جديدة أو مسجّل بها — على نفس الفاتورة')}</span></span></button></div>
+      <div style="margin:0 0 14px"><button type="button" id="rn-addmore" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 14px;border:2px dashed var(--green);border-radius:12px;background:rgba(16,185,129,.09);color:var(--text);cursor:pointer;font-family:inherit" onclick="closeModal();window.addRenewalMulti(state.members.find(x => x.id === ${m.id}), ${escapeHtml(JSON.stringify(enrolledUnique))}, { addNew: true })"><span style="flex:none;width:30px;height:30px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:20px;font-weight:700;line-height:1">+</span><span><span style="display:block;font-weight:800;font-size:14px;color:var(--green)">${t('Add another sport', 'إضافة رياضة أخرى')}</span><span style="display:block;font-size:11.5px;color:var(--text-mute);margin-top:1px">${t('Renew one more sport — new or already enrolled — on the same invoice', 'جدّد رياضة إضافية — جديدة أو مسجّل بها — على نفس الفاتورة')}</span></span></button></div>
       <div class="form-row">
         <div class="field"><label>Activity</label><select id="rn-act">${[...new Set([...enrolledUnique.map(e => e.sport), m.sport, ...sports].filter(Boolean))].map(s => `<option ${s===(opts.sport||enrolledUnique[0]?.sport||m.sport)?'selected':''}>${escapeHtml(s)}</option>`).join('')}</select></div>
         <div class="field" id="rn-coach-field" style="${isCampSport((enrolledUnique[0]?.sport || m.sport)) ? 'display:none' : ''}"><label>Coach</label><select id="rn-coach">${coachOpts(enrolledUnique[0]?.coachId || m.coachId)}</select></div>
@@ -32648,8 +32673,21 @@ window.editSubscription = function(memberId, sid) {
   }
 };
 // v6.1195 — a sport deleted from a MULTI-LINE invoice drops its line; the money that paid that line must leave with it (the invoice stayed overpaid and had to be fixed by hand: Anas Adrisha). Newest payment rows are trimmed first.
+// v6.1197 — which invoice line belongs to THIS package: when a merge / renewal left several lines of one sport (+coach), only the package's own line goes (it used to drop them all: Mixed renewal + merge + delete wiped 600 paid)
+function pickLinesToDrop(m, inv, sub, cands) {
+  if (!cands || cands.length <= 1) return cands || [];
+  let own = [];
+  try { own = cands.filter(li => typeof findSubForLine === 'function' && findSubForLine(m, inv, li) === sub); } catch (_) {}
+  if (own.length === 1) return own;
+  const sm = String(sub.start || '').slice(0, 7);
+  const byMonth = cands.filter(li => String(li.billMonth || (li.issueDate || '').slice(0, 7) || '') === sm);
+  if (byMonth.length === 1) return byMonth;
+  return [cands[cands.length - 1]];
+}
 function trimInvoiceOverpayment(inv) {
-  if (!inv || !Array.isArray(inv.payments)) return 0;
+  if (!inv) return 0;
+  ensureInvoiceLedger(inv);
+  if (!Array.isArray(inv.payments)) return 0;
   let extra = Math.round((inv.payments.reduce((a, p) => a + (Number(p && p.amount) || 0), 0) - (Number(inv.amount) || 0)) * 100) / 100, cut = 0;
   for (let i = inv.payments.length - 1; i >= 0 && extra > 0.004; i--) {
     const p = inv.payments[i]; const a = Number(p && p.amount) || 0; if (a <= 0) continue;
@@ -32700,7 +32738,7 @@ window.deleteSubscription = function(memberId, sid) {
         // Shrink: drop just THIS package's line — this sport AND this coach (v6.703: a coach change leaves 2 lines of one sport; the other coach's line stays).
         const sameSport = items.filter(li => li.sport === sub.activity);
         const mine = sub.coachId != null ? sameSport.filter(li => String(li.coachId) === String(sub.coachId)) : [];
-        const drop = mine.length ? mine : sameSport;
+        const drop = pickLinesToDrop(m, inv, sub, mine.length ? mine : sameSport);
         const keep = items.filter(li => drop.indexOf(li) < 0);
         const removed = drop.reduce((s, li) => s + (Number(li.price) || 0), 0);
         if (!keep.length) { inv.deleted = true; }
@@ -32794,7 +32832,7 @@ function _clearSportAttendanceWindow(m, sport, start, end) {
 // recorded during that period and the linked invoice line. Used for a COMPLETED (or
 // otherwise attended) sport that the quick delete refuses. Always confirms first.
 window.deleteSportFull = function(memberId, sid) {
-  if (currentRole() !== 'admin') { toast('Only admins can delete a sport', 'error'); return; }
+  if (currentRole() !== 'admin' && currentRole() !== 'receptionist') { toast('Only admin or reception can delete a sport', 'error'); return; }   // v6.1196 — reception too (audited)
   const m = state.members.find(x => x.id === memberId);
   if (!m || !Array.isArray(m.subscriptions)) return;
   const sub = m.subscriptions.find(s => (s._sid || s._rid) === sid);
@@ -32823,7 +32861,7 @@ window.deleteSportFull = function(memberId, sid) {
       if (items && items.length > 1) {
         const sameSport = items.filter(li => li.sport === sport);
         const mine = sub.coachId != null ? sameSport.filter(li => String(li.coachId) === String(sub.coachId)) : [];
-        const drop = mine.length ? mine : sameSport;   // v6.703 — this package's line (sport + coach), not every line of the sport
+        const drop = pickLinesToDrop(m, inv, sub, mine.length ? mine : sameSport);   // v6.1197 one line only; v6.703 — this package's line (sport + coach), not every line of the sport
         const keep = items.filter(li => drop.indexOf(li) < 0);
         const removed = drop.reduce((s, li) => s + (Number(li.price) || 0), 0);
         if (!keep.length) { inv.deleted = true; }
@@ -32834,6 +32872,18 @@ window.deleteSportFull = function(memberId, sid) {
     }
   }
 
+  // v6.1197 — a switch DESTINATION owns no invoice number: its value sits as a line on the source invoice. Take that line off too (the money stays as an overpayment to refund, like the quick delete)
+  if (!hasTwin && !ref) {
+    for (const inv of (state.invoices || [])) {
+      if (inv.deleted || inv.customerId !== m.id || !(inv.lineItems && inv.lineItems.length > 1)) continue;
+      if (m.subscriptions.some(o => (o._sid || o._rid) !== sid && (o.activity || '') === sport && String(o.coachId) === String(sub.coachId))) continue;
+      const drop = inv.lineItems.filter(li => li.sport === sport && String(li.coachId) === String(sub.coachId));
+      if (!drop.length) continue;
+      inv.lineItems = inv.lineItems.filter(li => drop.indexOf(li) < 0);
+      inv.amount = Math.max(0, (inv.amount || 0) - drop.reduce((x, li) => x + (Number(li.price) || 0), 0));
+      if (typeof stampUpdate === 'function') stampUpdate(inv);
+    }
+  }
   // v6.819 — TOMBSTONE what is removed (removeEnrollmentData already did): without it a stale copy from another device brought the sport's enrollment back after the delete
   try {
     const _enrScope = 'members:' + m.id + ':enrollments', _subScope = 'members:' + m.id + ':subscriptions';
@@ -33178,7 +33228,7 @@ PAGES.unrenewed = (main) => {
         <td>${x.limit} ${t('classes', 'حصة')}</td>
         <td><b>${x.extra.length}</b> <span class="text-mute" style="font-size:11px">· ${x.extra.slice(0, 6).map(d => fmtDate(d)).join(', ')}${x.extra.length > 6 ? '…' : ''}</span></td>
         <td class="text-right num">${fmt(x.price)}</td>
-        <td class="text-right">${can ? `<button class="btn primary sm" onclick="_unrenewedGo(${x.m.id}, ${JSON.stringify(x.activity).replace(/"/g, '&quot;')})">🔁 ${t('Renew (as Due)', 'جدّد (مستحق)')}</button>` : ''}<button class="btn ghost sm" onclick="viewMember(${x.m.id})">${t('Open', 'فتح')}</button></td></tr>`).join('') : `<tr><td colspan="6" class="empty"><div class="empty-icon">✅</div>${t('Everyone who kept attending has a running package.', 'كل من استمر في الحضور لديه باقة جارية.')}</td></tr>`}</tbody>
+        <td class="text-right">${can ? `<button class="btn primary sm" onclick="_unrenewedGo(${x.m.id}, ${escapeHtml(JSON.stringify(x.activity))})">🔁 ${t('Renew (as Due)', 'جدّد (مستحق)')}</button>` : ''}<button class="btn ghost sm" onclick="viewMember(${x.m.id})">${t('Open', 'فتح')}</button></td></tr>`).join('') : `<tr><td colspan="6" class="empty"><div class="empty-icon">✅</div>${t('Everyone who kept attending has a running package.', 'كل من استمر في الحضور لديه باقة جارية.')}</td></tr>`}</tbody>
     </table></div>
     <div class="text-mute" style="font-size:11px;margin-top:8px">${t('Renewing creates a new package for that sport only — same coach, classes, validity and price — starting on the first extra class, recorded as DUE (nothing is marked paid).', 'التجديد ينشئ باقة جديدة لهذه الرياضة فقط — نفس المدرب والحصص والمدة والسعر — تبدأ من أول حصة زائدة، وتُسجَّل مستحقة (لا شيء يُعتبر مدفوعاً).')}</div></div>`;
 };
@@ -35434,7 +35484,7 @@ window.sendMemberInvite = async function(memberId) {
   const digits = canonicalMobile(m.phone);
   if (!digits || digits.length < 6) { toast(t('This member has no valid mobile number', 'لا يوجد رقم جوال صالح لهذا العضو'), 'error'); return; }
   const email = phoneToMemberEmail(m.phone);
-  const pw = digits;
+  const pw = genMemberPassword();
   if (!m.portalAccount) m.portalAccount = {};
   // Step 1 — create the login if it doesn't already exist (secondary Firebase app,
   // so the admin's own session is untouched). Role = Member (student), no extras.
@@ -35445,6 +35495,7 @@ window.sendMemberInvite = async function(memberId) {
     toast(t('Could not create the login (needs cloud sign-in): ', 'تعذّر إنشاء الحساب (يتطلب تسجيل الدخول السحابي): ') + (err.message || err.code || err), 'error');
     return;
   }
+  if (createResult === 'created') m.portalAccount.initialPw = pw;   // v6.1198 — kept only until the welcome is sent
   if (!m.portalAccount.createdAt) m.portalAccount.createdAt = new Date().toISOString();
   if (!state.settings) state.settings = {};
   if (!state.settings.userRoles) state.settings.userRoles = {};
@@ -35454,6 +35505,7 @@ window.sendMemberInvite = async function(memberId) {
     state.settings.userRoles[email] = entry;
   }
   // Step 3 — invitation tracking (created date, sent date, sent by, status).
+  delete m.portalAccount.initialPw;
   m.portalAccount.invitedAt = new Date().toISOString();
   m.portalAccount.invitedBy = currentUserName();
   m.portalAccount.status = 'Invitation Sent';
@@ -35468,8 +35520,7 @@ window.sendMemberInvite = async function(memberId) {
     'Your account is now ready.',
     'Website: https://www.blackstarssports.com',
     'Username: ' + email,
-    'Password: ' + pw,
-    'Please change your password after your first login.',
+    ...(createResult === 'created' ? ['Password: ' + pw, 'Please change your password after your first login.'] : ['Password: the one you were given (ask reception if forgotten).']),
   ].join('\n');
   const url = waLink(m.phone, msg);
   if (url) window.open(url, '_blank');
@@ -35633,10 +35684,11 @@ const MEMBER_PORTAL_URL = 'https://www.blackstarssports.com';
 function welcomeLoginBlock(m, kind) {
   const digits = canonicalMobile(m && m.phone);
   if (!digits || digits.length < 6) return { ar: '', en: '' };
-  const email = phoneToMemberEmail(m.phone), withPw = true;   // v6.736 — renewals carry the password too (default = the mobile number)
+  const email = phoneToMemberEmail(m.phone), withPw = !!(m.portalAccount && m.portalAccount.initialPw);   // v6.1198 — only a freshly created login has a known password; an older one is never told as 'the mobile number'
+  const _pw = withPw ? m.portalAccount.initialPw : '';
   return {
-    ar: '🌐 الموقع: ' + MEMBER_PORTAL_URL + '\n👤 اسم المستخدم: ' + email + (withPw ? '\n🔑 كلمة المرور: ' + digits + '\n(يرجى تغيير كلمة المرور بعد أول تسجيل دخول)' : ''),
-    en: '🌐 Website: ' + MEMBER_PORTAL_URL + '\n👤 Username: ' + email + (withPw ? '\n🔑 Password: ' + digits + '\n(Please change your password after your first login)' : ''),
+    ar: '🌐 الموقع: ' + MEMBER_PORTAL_URL + '\n👤 اسم المستخدم: ' + email + (withPw ? '\n🔑 كلمة المرور: ' + _pw + '\n(يرجى تغيير كلمة المرور بعد أول تسجيل دخول)' : '\n(كلمة المرور كما استلمتها سابقاً، وإن نسيتها تواصل مع الاستقبال)'),
+    en: '🌐 Website: ' + MEMBER_PORTAL_URL + '\n👤 Username: ' + email + (withPw ? '\n🔑 Password: ' + _pw + '\n(Please change your password after your first login)' : '\n(Password: the one you were given before; ask reception if you forgot it)'),
   };
 }
 // Bilingual (Arabic-first) welcome / renewal message with the membership details inlined.
@@ -35680,11 +35732,12 @@ function pendingWelcomeCount() {
 async function ensureMemberPortalAccount(m) {
   const digits = canonicalMobile(m && m.phone);
   if (!digits || digits.length < 6) return { ok: false, error: t('no valid mobile number', 'لا يوجد رقم جوال صالح') };
-  const email = phoneToMemberEmail(m.phone), pw = digits;
+  const email = phoneToMemberEmail(m.phone), pw = genMemberPassword();
   let res;
   try { res = await window.Storage.provisionMemberLogin(email, pw); }
   catch (err) { return { ok: false, email, pw, error: (err && (err.message || err.code)) || String(err) }; }
   if (!m.portalAccount) m.portalAccount = {};
+  if (res === 'created') m.portalAccount.initialPw = pw;   // v6.1198 — kept only until the welcome is sent
   if (!m.portalAccount.createdAt) m.portalAccount.createdAt = new Date().toISOString();
   if (!m.portalAccount.status) m.portalAccount.status = 'Created';
   if (!state.settings) state.settings = {};
@@ -35765,6 +35818,7 @@ window.markWelcomed = function(id, opts) {
   const m = state.members.find(x => x.id === id);
   if (!m) return;
   m.welcomedAt = TODAY;
+  if (m.portalAccount) delete m.portalAccount.initialPw;   // v6.1198 — the first password is not kept after it was sent
   if (typeof audit === 'function') audit('member.welcome', 'member:' + id, 'welcome message sent');
   if (typeof save === 'function') save();
   if (opts && opts.rerender && typeof PAGES.welcome === 'function') {
@@ -35920,7 +35974,7 @@ window.generateMemberLogins = function() {
         <p>This creates a sign-in for <b>${eligible.length}</b> member${eligible.length === 1 ? '' : 's'} who have a mobile number.</p>
         <ul style="margin:6px 0 6px 18px;padding:0">
           <li>Login (username) = <b>mobile</b>@${MEMBER_EMAIL_DOMAIN} (e.g. 50413948@${MEMBER_EMAIL_DOMAIN})</li>
-          <li>First-time password = their <b>mobile number</b> (they'll be asked to change it)</li>
+          <li>First-time password = a <b>random</b> one, shown in the Welcome message and the Member login list</li>
           <li>Members who already have a login are skipped</li>
         </ul>
         ${tooShort ? `<p class="text-mute" style="font-size:12px">${tooShort} member(s) have a missing/short mobile and will be skipped.</p>` : ''}
@@ -35936,10 +35990,10 @@ window.generateMemberLogins = function() {
           for (const m of eligible) {
             i++;
             const email = phoneToMemberEmail(m.phone);
-            const pw = canonicalMobile(m.phone);
+            const pw = genMemberPassword();
             try {
               const r = await window.Storage.provisionMemberLogin(email, pw);
-              if (r === 'created') created++; else existed++;
+              if (r === 'created') { created++; if (!m.portalAccount) m.portalAccount = {}; m.portalAccount.initialPw = pw; stampUpdate(m); } else existed++;
             } catch (e) {
               failed++;
               if (e && e.code === 'auth/too-many-requests') { if (prog) prog.textContent = `Rate-limited after ${i}. Created ${created}, skipped ${existed}. Try again later for the rest.`; break; }
@@ -35947,6 +36001,7 @@ window.generateMemberLogins = function() {
             if (prog) prog.textContent = `${i}/${eligible.length} · created ${created}, existing ${existed}${failed ? `, failed ${failed}` : ''}`;
             await new Promise(res => setTimeout(res, 150));   // throttle to ease rate limits
           }
+          if (created) save();
           audit('members.provision_logins', null, `Generated member logins (mobile@${MEMBER_EMAIL_DOMAIN}): created ${created}, existing ${existed}, failed ${failed}`);
           if (prog) prog.textContent = `Done. Created ${created}, already had a login ${existed}${failed ? `, failed ${failed}` : ''}.`;
           if (btn) { btn.textContent = 'Done'; }
@@ -35998,10 +36053,10 @@ function userRolesListHtml() {
       <td style="padding:6px 8px"><span class="badge">${ROLE_LABELS[r.role] || r.role}</span>${r.disabled ? ' <span class="badge" style="background:var(--red);color:#fff">revoked</span>' : ''}</td>
       <td style="padding:6px 8px;font-size:12px">${linked}</td>
       <td style="padding:6px 8px;text-align:right;white-space:nowrap">
-        <button class="btn ghost sm" onclick="editUserRole('${escapeHtml(e)}')" title="Edit">✏️</button>
-        ${!e.endsWith('@' + MEMBER_EMAIL_DOMAIN) ? `<button class="btn ghost sm" onclick="sendUserReset('${escapeHtml(e)}')" title="Email a password-reset link">✉️</button>` : ''}
-        <button class="btn ghost sm" onclick="toggleUserDisabled('${escapeHtml(e)}')" title="${r.disabled ? 'Restore access' : 'Revoke access (block sign-in)'}">${r.disabled ? '▶' : '⏸'}</button>
-        <button class="btn ghost sm" onclick="removeUserRole('${escapeHtml(e)}')" title="Remove mapping">🗑</button>
+        <button class="btn ghost sm" onclick="editUserRole(${escapeHtml(JSON.stringify(String(e)))})" title="Edit">✏️</button>
+        ${!e.endsWith('@' + MEMBER_EMAIL_DOMAIN) ? `<button class="btn ghost sm" onclick="sendUserReset(${escapeHtml(JSON.stringify(String(e)))})" title="Email a password-reset link">✉️</button>` : ''}
+        <button class="btn ghost sm" onclick="toggleUserDisabled(${escapeHtml(JSON.stringify(String(e)))})" title="${r.disabled ? 'Restore access' : 'Revoke access (block sign-in)'}">${r.disabled ? '▶' : '⏸'}</button>
+        <button class="btn ghost sm" onclick="removeUserRole(${escapeHtml(JSON.stringify(String(e)))})" title="Remove mapping">🗑</button>
       </td></tr>`;
   };
   // Group by role, ordered by privilege, with a header + count per group (v6.330 UX)
@@ -36083,7 +36138,7 @@ PAGES.loginlogs = (main) => {
   window._loginLogSearch = window._loginLogSearch || '';
   const q = (window._loginLogSearch || '').trim().toLowerCase();
   const filtered = q ? logs.filter(l => [l.email, l.name, l.role, l.device].filter(Boolean).join(' ').toLowerCase().includes(q)) : logs;
-  const roleBadge = r => `<span class="badge">${ROLE_LABELS[r] || r || '—'}</span>`;
+  const roleBadge = r => `<span class="badge">${escapeHtml(String(ROLE_LABELS[r] || r || '—'))}</span>`;
   const rows = filtered.slice(0, 1000).map(l => `<tr style="border-top:1px solid var(--border)">
       <td style="padding:6px 8px;white-space:nowrap">${fmtDateTime(l.at)}</td>
       <td style="padding:6px 8px;font-family:monospace;font-size:12px">${escapeHtml(l.email || '')}</td>
@@ -36200,7 +36255,7 @@ window.showMemberLoginList = function() {
       const valid = digits.length >= 6;
       // Login = mobile@blackstars.com; password = the mobile. Emails are unreliable
       // placeholders, so the mobile-based login is the source of truth.
-      return { name: m.name || '', mobile: m.phone || '', email: valid ? digits + '@' + MEMBER_EMAIL_DOMAIN : '', pw: valid ? digits : '', real: m.email || '', valid };
+      return { name: m.name || '', mobile: m.phone || '', email: valid ? digits + '@' + MEMBER_EMAIL_DOMAIN : '', pw: valid ? ((m.portalAccount && m.portalAccount.initialPw) || '') : '', real: m.email || '', valid };
     });
   const okCount = rows.filter(r => r.valid).length;
   const bad = rows.length - okCount;
@@ -36212,7 +36267,7 @@ window.showMemberLoginList = function() {
     </tr>`).join('');
   showModal({
     title: `📋 Member logins (${okCount})`,
-    body: `<div style="font-size:12px;color:var(--text-mute);margin-bottom:8px">Login email = <b>mobile</b>@${MEMBER_EMAIL_DOMAIN} · default password = the mobile number. ${bad ? `<span style="color:var(--red)">${bad} member(s) have no valid mobile and can't get a login.</span>` : ''}</div>
+    body: `<div style="font-size:12px;color:var(--text-mute);margin-bottom:8px">Login email = <b>mobile</b>@${MEMBER_EMAIL_DOMAIN} · password shows only until the welcome message is sent. ${bad ? `<span style="color:var(--red)">${bad} member(s) have no valid mobile and can't get a login.</span>` : ''}</div>
       <div style="max-height:calc(52vh * var(--uz, 1));overflow:auto;border:1px solid var(--border);border-radius:8px">
         <table style="width:100%;border-collapse:collapse;font-size:12px">
           <thead style="position:sticky;top:0;background:var(--surface)"><tr style="text-align:left;color:var(--text-mute);font-size:11px"><th style="padding:6px 8px">Name</th><th style="padding:6px 8px">Mobile</th><th style="padding:6px 8px">Login email</th><th style="padding:6px 8px">Default password</th></tr></thead>
@@ -40362,7 +40417,7 @@ PAGES.transfers = (main) => {
   // Compact, clickable member result rows (replaces the bare <select size>).
   const fromRows = fromFiltered.slice(0, 40).map(x => {
     const sel = x.m.id === st.fromId;
-    return `<div onclick="window._trState={...window._trState,fromId:${x.m.id},sport:${x.enrs.length === 1 ? JSON.stringify(x.enrs[0].sport).replace(/"/g, '&quot;') : 'null'},toId:null};render()"
+    return `<div onclick="window._trState={...window._trState,fromId:${x.m.id},sport:${x.enrs.length === 1 ? escapeHtml(JSON.stringify(x.enrs[0].sport)) : 'null'},toId:null};render()"
       style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;border:1px solid ${sel ? 'var(--blue)' : 'var(--border)'};border-radius:8px;cursor:pointer;background:${sel ? 'rgba(91,141,239,.10)' : 'var(--surface)'}">
       <div style="min-width:0">
         <div style="font-weight:600;font-size:14.5px">${escapeHtml(x.m.name)}${x.m.nameArabic ? ` <span class="text-mute" style="font-weight:400" dir="rtl">${escapeHtml(x.m.nameArabic)}</span>` : ''}</div>
@@ -41801,7 +41856,7 @@ PAGES.cleanup = (main) => {
     return `<div style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div><b>${escapeHtml(d.member.name)}</b> · <span class="badge blue" style="font-size:10px">${escapeHtml(d.sport)} ×${d.count}</span></div>
-        <button class="btn ghost sm" style="color:var(--blue)" onclick="dedupeMemberEnrollment(${d.member.id}, ${JSON.stringify(d.sport).replace(/"/g, '&quot;')})">🔧 ${t('Keep one', 'احتفظ بواحد')}</button>
+        <button class="btn ghost sm" style="color:var(--blue)" onclick="dedupeMemberEnrollment(${d.member.id}, ${escapeHtml(JSON.stringify(d.sport))})">🔧 ${t('Keep one', 'احتفظ بواحد')}</button>
       </div>
       <div style="margin-top:6px">${rows}</div>
     </div>`;
@@ -41832,7 +41887,7 @@ PAGES.cleanup = (main) => {
     <div style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div><b>${escapeHtml(d.name)}</b> · <span class="badge blue" style="font-size:10px">${d.count} ${t('records', 'سجلات')}</span> · <span class="text-mute" style="font-size:12px">${d.totalStock} ${t('in stock combined', 'في المخزون مجتمعة')}</span></div>
-        <button class="btn ghost sm" style="color:var(--blue)" onclick="mergeDuplicateProductsUI(${JSON.stringify(d.name).replace(/"/g, '&quot;')})">📦 ${t('Merge into one', 'دمج في واحد')}</button>
+        <button class="btn ghost sm" style="color:var(--blue)" onclick="mergeDuplicateProductsUI(${escapeHtml(JSON.stringify(d.name))})">📦 ${t('Merge into one', 'دمج في واحد')}</button>
       </div>
       <div style="margin-top:6px;font-size:11px" class="text-mute">${d.products.map((p, i) => `${i === 0 ? '✅ ' + t('keep', 'احتفظ') : '↪ '}#${p.id} · ${escapeHtml(p.category || '—')} · ${productCurrentStock(p.id)} ${t('in stock', 'في المخزون')}`).join('<br>')}</div>
     </div>`).join('') : `<div class="text-mute" style="padding:14px;text-align:center;font-size:13px">✅ ${t('No duplicate products', 'لا توجد منتجات مكررة')}</div>`;
@@ -42297,7 +42352,7 @@ function perfBodyHtml(m, canEdit) {
   const bySport = {};
   for (const r of P.reports) (bySport[r.sport || ''] = bySport[r.sport || ''] || []).push(r);
   const sports = Object.keys(bySport);
-  const edit = (r) => canEdit && perfCanEdit(r.coachId) ? `<button class="btn ghost sm" onclick="openPerfReport(${m.id},${JSON.stringify(r.sport || '').replace(/"/g, '&quot;')},'${r.month}')">✏️</button> <button class="btn ghost sm" onclick="deletePerfReport(${m.id},'${r.id}')">🗑</button>` : '';
+  const edit = (r) => canEdit && perfCanEdit(r.coachId) ? `<button class="btn ghost sm" onclick="openPerfReport(${m.id},${escapeHtml(JSON.stringify(r.sport || ''))},'${r.month}')">✏️</button> <button class="btn ghost sm" onclick="deletePerfReport(${m.id},'${r.id}')">🗑</button>` : '';
   let html = '';
   if (!sports.length) html += `<div class="text-mute" style="padding:14px;text-align:center;font-size:14px">${t('No monthly report yet — the coach adds one at the end of each month.', 'لا يوجد تقرير شهري بعد — يضيفه المدرب في نهاية كل شهر.')}</div>`;
   for (const sp of sports) {
@@ -42416,7 +42471,7 @@ PAGES.coachperformance = (main) => {
       <select onchange="window._perfMonth=this.value;render()">${months.map(x => `<option value="${x}" ${x === mo ? 'selected' : ''}>${typeof fmtMonthLong === 'function' ? fmtMonthLong(x) : x}</option>`).join('')}</select>
       <input placeholder="${t('Search student…', 'بحث عن طالب…')}" value="${escapeHtml(window._perfSearch || '')}" oninput="window._perfSearch=this.value;clearTimeout(window._perfT);window._perfT=setTimeout(render,250)" style="flex:1;min-width:140px">
       <b>${done} / ${rows.length}</b> <span class="text-mute" style="font-size:12px">${t('reports done', 'تقرير مكتمل')}</span></div>
-    <div class="card">${shown.length ? shown.map(r => { const rep = perfOf(r.mem).reports.find(x => x.sport === r.sp && x.month === mo && String(x.coachId) === String(coachId)); const avg = rep ? perfAvg(rep) : null; const sp = JSON.stringify(r.sp).replace(/"/g, '&quot;');
+    <div class="card">${shown.length ? shown.map(r => { const rep = perfOf(r.mem).reports.find(x => x.sport === r.sp && x.month === mo && String(x.coachId) === String(coachId)); const avg = rep ? perfAvg(rep) : null; const sp = escapeHtml(JSON.stringify(r.sp));
       return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 4px;border-bottom:1px solid var(--border)"><div style="flex:1 1 160px"><b>${escapeHtml(r.mem.name)}</b><div class="text-mute" style="font-size:12px">${escapeHtml(r.sp)}</div></div>
         <div style="min-width:70px;text-align:center">${rep ? `<b style="color:${perfColor(avg || 0)}">${avg}</b> <span class="text-mute" style="font-size:11px">/5 ✓</span>` : `<span class="text-mute" style="font-size:12px">${t('no report', 'بدون تقرير')}</span>`}</div>
         <button class="btn primary sm" onclick="openPerfReport(${r.mem.id},${sp},'${mo}')">📝 ${rep ? t('Edit report', 'تعديل التقرير') : t('Report', 'تقرير')}</button>
