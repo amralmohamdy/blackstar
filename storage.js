@@ -404,6 +404,7 @@
     const _dirKnown = new Map();       // coach id → JSON of the staffDirectory doc this session last wrote
     const _drawerKnown = new Map();    // expense id → JSON of the drawerExtra doc this session last wrote ('__unknown__' = exists in the cloud, not yet compared)
     let _drawerSeeded = false;
+    let _numbersKnown = null;          // v6.1205 — the mobile numbers already in access/memberLogins (null = not read yet)
     // The keys a member record is reachable by: the phone digits in the forms people sign in with (full, without 00, last 8, 974+8, 00974+8)
     // and the e-mail. The portal queries with exactly [<local part of its login>, <its e-mail>] (see firestore.rules _myLoginKeys).
     function _loginKeysFor(m) {
@@ -413,6 +414,7 @@
         if (d.length < 7) continue;
         const l8 = d.slice(-8);
         out.add(d); out.add(d.replace(/^00/, '')); out.add(l8); out.add('974' + l8); out.add('00974' + l8);
+        const c = d.replace(/^00/, ''); if (c.startsWith('974') && c.length > 8) out.add(c.slice(3));   // v6.1205 — the form the login e-mail is built with (canonicalMobile)
       }
       const em = m && m.email ? String(m.email).trim().toLowerCase() : '';
       if (em) out.add(em);
@@ -488,6 +490,20 @@
             for (const r of rows) { const id = String(r.id); keep.add(id); const s = JSON.stringify(r); if (_drawerKnown.get(id) === s) continue; await colRef('drawerExtra').doc(id).set(r); _drawerKnown.set(id, s); }
             for (const id of Array.from(_drawerKnown.keys())) if (!keep.has(id)) { await colRef('drawerExtra').doc(id).delete(); _drawerKnown.delete(id); }
           } catch (e) { console.warn('[Storage] drawerExtra write skipped', (e && e.code) || e); }
+        }
+        // v6.1205 — the mobile numbers of the members (the rules let a mobile login read only if its number is here). Only ever ADDS, so a half-loaded list locks nobody out.
+        if (Array.isArray(src.members) && src.members.length) {
+          try {
+            const ref = colRef('access').doc('memberLogins');
+            if (!_numbersKnown) { const d = await ref.get({ source: 'server' }); _numbersKnown = new Set((d.exists && d.data().keys) || []); }
+            const add = new Set();
+            for (const m of src.members) if (m && !m.deleted) for (const k of _loginKeysFor(m)) if (/^[0-9]+$/.test(k) && !_numbersKnown.has(k)) add.add(k);
+            if (add.size) {
+              const keys = Array.from(add);
+              await ref.set({ keys: firebase.firestore.FieldValue.arrayUnion(...keys) }, { merge: true });
+              keys.forEach(k => _numbersKnown.add(k));
+            }
+          } catch (e) { console.warn('[Storage] member numbers list not written', (e && e.code) || e); }
         }
         const stamps = window.coachAccessStamps(src);
         const todo = [];

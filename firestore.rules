@@ -124,9 +124,15 @@ service cloud.firestore {
     }
     // v6.1202 — a login the CLUB KNOWS: staff, a mobile-number login (the app creates members that way) or an e-mail in the role map.
     // A stranger who registered himself with any other e-mail reads nothing (before, he could read the club document: role map, settings).
+    // v6.1205 — a mobile login counts only if the number belongs to a member: the staff app publishes the numbers in access/memberLogins.
+    // While that document does not exist yet, mobile logins stay allowed, so publishing the rules first locks nobody out.
+    function _memberNumber() {
+      let list = /databases/$(database)/documents/clubs/blackstars/access/memberLogins;
+      return !exists(list) || request.auth.token.email.lower().split('@')[0] in get(list).data.get('keys', []);
+    }
     function isKnownUser() {
       return request.auth != null && request.auth.token.email != null
-        && (isStaff() || _digitLogin() || (request.auth.token.email.lower() in _userRoles()));
+        && (isStaff() || (request.auth.token.email.lower() in _userRoles()) || (_digitLogin() && _memberNumber()));
     }
     // Collections a MEMBER portal login may read. Everything else — invoices/
     // revenue, expenses, salaries, cashCounts, sales, coaches (pay), families,
