@@ -17649,7 +17649,7 @@ window._fixFileApply = function (fx) {
       continue;
     }
     if (op.delete) {   // v6.952.0 — delete a record: an invoice is ARCHIVED (restorable, like Delete rental), a rental / rental customer is removed
-      if (op.collection === 'invoices') { doc.deleted = true; doc.deletedAt = new Date().toISOString(); doc.deletedBy = 'fix file'; if (typeof stampUpdate === 'function') stampUpdate(doc); }
+      if (op.collection === 'invoices' && !op.purge) { doc.deleted = true; doc.deletedAt = new Date().toISOString(); doc.deletedBy = 'fix file'; if (typeof stampUpdate === 'function') stampUpdate(doc); }
       else if (Array.isArray(state[op.collection])) { removedDocs.push({ collection: op.collection, id: op.id, snapshot: JSON.parse(JSON.stringify(doc)) }); state[op.collection] = state[op.collection].filter(x => x !== doc); }
       continue;
     }
