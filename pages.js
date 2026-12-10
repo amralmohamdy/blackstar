@@ -1332,9 +1332,9 @@ window.downloadFullBackup = async function () {
     if (limited && !confirm(t('This login only sees part of the data (' + (state.members || []).length + ' members). A backup made here is NOT complete and must never be used to Restore.\n\nDownload it anyway?', 'هذا الحساب يرى جزءاً من البيانات فقط (' + (state.members || []).length + ' عضو). النسخة من هنا غير كاملة ولا يجوز استخدامها للاسترجاع.\n\nتحميلها رغم ذلك؟'))) return;
     let suffix = limited ? '-PARTIAL-' + (role || 'login') : '';
     const cloud = !!(window.Storage && window.Storage.isCloud && window.Storage.isCloud());
-    if (!limited && cloud && !window._auditLogLoaded && typeof window.ensureAuditLog === 'function') {
+    if (!limited && cloud && (!window._auditLogLoaded || (state.auditLog || []).length < 50) && typeof window.ensureAuditLog === 'function') {   // v6.1213 reload a near-empty log
       toast(t('Preparing the backup — loading the audit log…', 'تجهيز النسخة — تحميل سجل التدقيق…'), 'info');
-      try { await Promise.race([window.ensureAuditLog(), new Promise(r => setTimeout(r, 40000))]); } catch (_) {}
+      try { await Promise.race([window.ensureAuditLog(true), new Promise(r => setTimeout(r, 40000))]); } catch (_) {}
       if (!window._auditLogLoaded) {
         if (!confirm(t('The audit log could not be loaded, so this backup will NOT contain it (the members, invoices and payments are complete).\n\nDownload it without the audit log?', 'تعذّر تحميل سجل التدقيق، فالنسخة لن تحتويه (الأعضاء والفواتير والدفعات كاملة).\n\nتحميلها بدون سجل التدقيق؟'))) return;
         suffix = '-no-audit';
@@ -17600,7 +17600,7 @@ window._applyFixDuplicateSubs = function () {
 // Refused when a row it removes / updates is missing or a field it expects differs (already fixed, or changed). All or nothing.
 // v6.933 — an op may also CREATE an invoice: { collection:'invoices', id:<new id>, create:{ …the invoice… }, linkSub:{ memberId, _sid, expectInvoice } } — its ref is the next free one, and the package row is re-pointed to it. Refused if that id already exists.
 window._fixFileCheck = function (fx) {
-  const OK = { members: 1, invoices: 1, coaches: 1, salaries: 1, expenses: 1, rentals: 1, rentalCustomers: 1, schedule: 1 };   // v6.1018 — schedule too (class colours)   // v6.948.0 — salary records + expense rows too (a file that pays coaches); v6.952.0 — court bookings + their customers too
+  const OK = { members: 1, invoices: 1, coaches: 1, salaries: 1, expenses: 1, rentals: 1, rentalCustomers: 1, schedule: 1, sales: 1 };   // v6.1018 — schedule too (class colours)   // v6.948.0 — salary records + expense rows too (a file that pays coaches); v6.952.0 — court bookings + their customers too
   const bad = m => ({ ok: false, error: m });
   if (!fx || fx.format !== 'bs-fix/1' || !Array.isArray(fx.ops) || !fx.ops.length) return bad(t('This is not a fix file', 'هذا ليس ملف إصلاح'));
   const plan = [], virt = [];   // v6.1118 — virt: packages this very file adds (pushTo) — an invoice created later in the file may link to them
@@ -17608,7 +17608,7 @@ window._fixFileCheck = function (fx) {
     if (op && op.settings && typeof op.settings === 'object' && !op.collection) { plan.push({ op, doc: null, label: op.label || 'Settings' }); continue; }   // v6.958.0 — an op may set club settings (e.g. close the salary months)
     if (!op || !OK[op.collection] || op.id == null) return bad(t('The file has a bad operation', 'الملف يحتوي عملية غير صالحة'));
     if (op.create) {   // v6.933 — create an invoice and re-point one package row to it
-      if (!{ invoices: 1, salaries: 1, expenses: 1, rentals: 1, rentalCustomers: 1 }[op.collection] || typeof op.create !== 'object') return bad(t('The file has a bad operation', 'الملف يحتوي عملية غير صالحة'));
+      if (!{ invoices: 1, salaries: 1, expenses: 1, rentals: 1, rentalCustomers: 1, members: 1, sales: 1 }[op.collection] || typeof op.create !== 'object') return bad(t('The file has a bad operation', 'الملف يحتوي عملية غير صالحة'));
       if ((state[op.collection] || []).some(x => x && String(x.id) === String(op.id))) return bad((op.label || '#' + op.id) + ': ' + t('already created', 'تم إنشاؤه مسبقاً'));
       let _sub = null, _late = false;
       if (op.linkSub) {
@@ -17641,7 +17641,7 @@ window._fixFileApply = function (fx) {
     if (op.settings && !op.collection) { if (!state.settings || typeof state.settings !== 'object') state.settings = {}; Object.assign(state.settings, JSON.parse(JSON.stringify(op.settings))); continue; }   // v6.958.0
     if (op.create) {   // v6.933
       if (late && op.linkSub) { const _om = (state.members || []).find(x => x && String(x.id) === String(op.linkSub.memberId)); sub = _om && (_om.subscriptions || []).find(s => s && s._sid === op.linkSub._sid); }   // v6.1118
-      const nd = JSON.parse(JSON.stringify(op.create)); nd.id = op.id; if (op.collection === 'invoices') nd.ref = nextInvoiceRef();
+      const nd = JSON.parse(JSON.stringify(op.create)); nd.id = op.id; if (op.collection === 'invoices' && !(op.keepRef && nd.ref && !(state.invoices || []).some(x => x && x.ref === nd.ref))) nd.ref = nextInvoiceRef();   // v6.1213 keepRef: old history keeps its own number
       if (typeof stampUpdate === 'function') stampUpdate(nd);
       if (!Array.isArray(state[op.collection])) state[op.collection] = [];
       state[op.collection].push(nd);
