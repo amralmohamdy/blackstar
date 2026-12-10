@@ -14,7 +14,7 @@ const LS_VERSION_KEY = 'blackstars-crm-dataver';
 //                a required field that needs back-filling on existing data).
 //                A bump here triggers the runMigrations() pipeline which
 //                MUTATES existing data in place rather than wiping it.
-const APP_VERSION = '6.1206.0';   // 6.1206.0 Closed month: only the admin can change its money, from any screen. | 6.1205.0 A self-registered mobile login that is not a member's number reads nothing. | 6.1204.0 Pay salary: asks to confirm when the payment is more than what is due. | 6.1203.0 Month Reconciliation: the Total revenue line shows the money received now for older months, so the sum adds up.   // 6.1202.0 Logout clears the device (only when all changes are in the cloud); the club document is readable only by users the club knows.   // 6.1201.0 Speed: salary calculation loops each coach's invoices only; the audit log loads when a screen needs it.   // 6.1200.0 QC batch 2: safe inline handlers, CSV formula guard, no local password on the cloud site, club doc cannot be deleted, split/merge cash, Edit Invoice guards, Trash/member lookup speed.   // 6.1199.0 QC fixes: Login Logs role escaped + loginLogs rule capped; Payments Analysis counts refunds; no junk month from a dateless invoice.   // 6.1198.0 Member first password is random (kept on the member only until the welcome is sent).   // 6.1175.0 Sync conflicts (Trash) record which field differed and who wrote the cloud copy. 6.1168.0 Salaries: a late adjustment is no longer added twice after payment. 6.1167.0 Validity list has 3 weeks (21 days). 6.1166.0 Member card: the group chip shows its days in brackets. 6.1165.0 QC fixes 2: the invoice PDF Arabic block is Arabic only; a refund can never exceed what was paid; null entries in payments / subscriptions are skipped; renewing an identical period keeps its confirm guard (test added). 6.1164.0 Money panel lists only the sports that still have a balance. 6.1163.0 QC fixes: Edit invoice amount rescales the lines (an amount under what was paid is refused); Advertising screen works again; names escaped in the Switch / Withdraw dialog titles; same sport under two coaches keeps both enrollment rows; a withdrawn sport stops counting as current and the coach no longer lists the member. 6.1162.0 Month pickers list a month that already has data (Dec invoices on Due Payment). 6.1161.0 Dashboard: salaries line shows only what is still to pay. 6.1160.0 Dashboard: Citadel removed from the unpaid line. 6.1159.0 Member photo: 📷 Upload photo (any picture; face found, shrunk to ~2-4 KB, confirmed before Save). 6.1158.0 ID scan: the Arabic name is re-read on its own line (fixes the lost first word); a flag when a word of the English name is unreadable. 6.1157.0 Photo from the ID is taken BY ITSELF (face detector, shown for confirmation); Dashboard Net Profit card = profit − due with the full-collection profit under it. 6.1156.0 Member photo is seen by admin, reception, the coach and the member himself (attendance sheet, coach student list, member page); the audit log never carries a picture. 6.1155.0 Citadel: the 1,100 owed amount no longer shows on the Dashboard / Expenses and the Citadel Report page is removed (the Citadel screen in Settings is unchanged). 6.1154.0  6.1154.0 Dashboard profit = revenue − (expenses + salaries ALREADY PAID OUT incl. advances / extras / external coaches + salaries still to pay + rent + Citadel). 6.1153.0 Member photo from the scanned ID: frame the face, a 96px thumbnail (~2 KB), admin + reception only. 6.1152.0 Edit invoice: the SKU (size) shows next to each linked product. 6.1151.0 Coach My Salary: a card with what he earned TODAY only. 6.1150.0 Edit invoice: a Delete button per product when the invoice has several (back to stock, total drops, refund). 6.1149.0 A sport used by members / classes that fell out of the sports list (Baby Gym) is put back automatically (admin). 6.1148.0 Deleting a product invoice asks to put the units back in stock (full return on the sale). 6.1147.0 Validity: a 7 weeks (49 days) option. 6.1146.0 One nationality per nationality (Qatar → Qatari…): ID scan + member form normalise it. 6.1145.0 Citadel Report: every real invoice of the period is listed again (customer, date, amount) beside the agreed monthly amount. 6.1144.0 Edit-sport popup: the START date is editable (the end, renewal record, enrollment and revenue month follow). 6.1143.0 Dashboard profit counts the TOTAL net salaries (paid + still to pay): paying a coach no longer changes it. 6.1142.0 Citadel Report: the share is the AGREED monthly amount (default 1,100, typed per month), no invoice list. 6.1141.0 Member History: status worked out from dates + classes; new columns (days, classes, invoice + due), cards (due now, attendance, renewal gap), member since. 6.1140.0 Cash in Hand: payments list open by default, Count history collapsed. 6.1139.0 Fixed salary starts at the joining month (no pay before joinedDate). 6.1138.0 Coach My Salary page + payslip lead with the NET (no Gross card or column for the coach). 6.1137.0 Reminder: regular package + camp = the regular reminder + a thank-you line per camp (not the camp-only message). 6.1136.0 Court booking matches the rental customer by canonical mobile (no more duplicate customers). 6.1135.0 Black list: red label, hidden from Expiring + renewal reminders, only the admin can renew. 6.1134.0 Dashboard expenses card = operating + net salaries still to pay + unpaid rent/Citadel (no gross payroll figure). 6.1133.0 Advertising is no longer shown as owed on the Dashboard or as a pending row on Expenses (its own page unchanged). 6.1132.0 ID scan: full English name (J read as ]), Arabic name no longer the address line, serial never read as QID. 6.1131.0 Salaries footer: the Net total now shows 'Paid X' beside it and the still-to-pay equation adds extra-paid. 6.1130.0 Salaries screen: a clear 'Still to pay' row under the total (total net − already paid + negative balances), the figure in the top line, Gross and Net explained in the headers; 6.1129.0 Dashboard Net Profit counts ONLY the salaries still to pay for the open months (paid salaries leave it); 6.1128.0 Dashboard: expenses card back on the full accrual + a net-still-to-pay line; Net Profit counts the open months as paid so far + still to pay; Salaries footer shows 'Still to pay'; 6.1127.0 Attendance: Clear filters button; the admin opens on the Attended filter; 6.1126.0 Dashboard expenses card: the salary part is only the NET still to pay (what was already paid leaves it); profit + charts unchanged; 6.1125.0 Dashboard expenses card: a new line with the NET salaries still to pay this month (same figure and people as the Salaries screen's Pay buttons) next to payroll earned (gross + external coaches); 6.1124.0 Attendance screen: the Mobile column is removed, the Age column is bold and has a separator line on each side; 6.1123.0 Group print sheet + WhatsApp share show the group's days and hours from its linked schedule slots (Group 1: Mon 17:00 · Tue 17:00 …); 6.1122.0 Attendance screen: new Age and Mobile columns next to the student; 6.1121.0 Member profile Groups strip is read-only: only HIS group name per sport (no select listing every group; changing the group is on the Groups screen); 6.1120.0 A cleared attendance cell stays cleared even when this device never had it in its sync base (another device's mark came back after refresh: Wadha day 24); 6.1119.0 Group print sheet now shows phone, package status + end date, classes used, amount due (for reception); 6.1118.0 Fix files can add a package together with its invoice and move a plain-grid class to the Mixed grid (for the Alshahrani renewal file); Audit log retention REMOVED (back to the immutable audit trail, rules unchanged) — owner decision; Performance: Expiring draws the first 80 rows of a long section and builds the WhatsApp text on press (3.7 MB → 0.8 MB), one shared WhatsApp icon, Charts/Reports/Dashboard remember two repeated calculations, Classes skips off-screen cards; Targets screen is ADMIN ONLY again (hidden from reception and coaches); Court Bookings: a Month tab (the whole month as a calendar, every day with its bookings, totals, ◀ ▶ between months); Search boxes: spaces (anywhere, trailing, pasted numbers with spaces or +974) never hide a match — Rentals, rental customers, families, trash, expenses, welcome, accounts, transactions, groups, staff all use the one shared matcher; Court bookings: every Football class on the club schedule is always FREE there (customer-labelled slots too); paid bookings are made on the court screen only; the Schedule → rentals button is gone; Court bookings: a booking made from the schedule opens again (it was treated as a schedule block, so Collect / Cancel / Edit did nothing); a booking with no invoice says so and has Create invoice (due); Salary date range: a range that began on the 1st counted every earlier month too (Aziz 1–25 Nov showed 14,107 instead of ≈6,531) — a range is now always cum(end) − cum(day before the start); Schedule → rentals dialog: each slot shows its days + hours (Tue 17:00–19:00 · Sat 17:00–19:00) so it is clear whose slot it is before choosing the customer; Members list: the attendance count (and sort, status) counts coach-specific cells like the member card (Tallal 0/12 → 9/12); Pay slip: a Mixed line says which sport the classes were; a date range counts only its own dates for Mixed (earlier months were counted again); (merged build: includes the Private defaults + reception target by join date); Member card: the phone number is plain text, only the WhatsApp icon is a link; Private: no percentages shown to reception, reception takes no share of a private package by default; the reception target is split between those who had joined by that month; Private: no percentages written where reception works, reception takes NO share of a private package by default, the reception target is split between those who had joined the club by that month (+ 'in the club since' on his Targets screen); Groups: a Mixed tab beside the sports — every Mixed student with the groups (of any sport) he is a guest of, and Choose groups; Member card: status beside the name, compact, Contact / Sports / Dates / Payments start folded; Salaries range: the top Print button removed, a 🖨 on each person's row prints his pay slip; Member card: every section folds, the phone is smaller + bold with no 'WhatsApp' word (just the icon); Citadel invoices table: filters on the column headers + paging (the two dropdowns gone); member card: tidier hero (clean meta chips, no empty badges) with a big, grouped, tappable mobile number + WhatsApp button in the hero and the contact card; 6.1095.0 Member card: Get Invoice + Attendance EN/AR/CSV buttons removed (each sport has its own), the buttons are back in the footer at the bottom, the long tables fold; Salaries Print = one pay slip per person (same look as the monthly slip); Citadel Report PDF + Excel are the full report like the original (summaries, settlement, the people's invoices up to the one that passes the cap, oldest first); 6.1092.0 Salaries: the blue help banner removed; 6.1091.0 Salaries: the 🖨 Print of a day / date range prints one pay slip per person, the same look as the monthly pay slip; Salaries: the 'Commission: By attendance' badge removed; Private %: the coach-extra and reception-share defaults moved from the Salaries bar to Preferences (reception 5% by default); Salaries: print the day / range report; fixed salary by days: joining day, leave date and a raise from a DATE (old amount before it, new from it); Staff / Cleaner form = fixed salary only, no commission options; Salaries: 🖨 Print the report for the chosen day / range (summary + the lines behind each coach); Member card redesign: hero header, KPI tiles on top, three titled info cards, a Quick actions strip, a lighter footer; fixed salary in the JOINING month counts from the joining day (joined 21st = 10/30); a new staff/coach starts with Joined = today; Salaries: pay for ONE day or a date range (from → to), a calculation only; Citadel Report: top card = the share only, month-by-month table removed, sections fold, each month's share stops at the invoice that PASSES the cap (that invoice counts in full; Expenses + Dashboard use the same number); Citadel Report: invoices listed per month only until the share reaches the cap (income up to 5,000), the rest not counted, nothing deleted; Groups: the Mixed members are listed on every sport's screen under a separator and can be dragged/assigned as a group's guests; original Citadel screen: Already paid / Still to pay boxes removed, the income + invoices tables fold and unfold; the original Citadel screen moved to the System (Settings) group (own fixed code); Citadel Report is the Finance screen; the original Citadel screen has its OWN fixed code in the source (4242), independent of the system PIN and Preferences, re-locks on leaving; Citadel Report marks the invoice where the monthly share reaches the cap + the ones after it; the original Citadel screen opens with the system PIN (4242); the pending Citadel row opens the report; // 6.1075.0 Citadel Report screen: the Citadel share capped at 1,500 a month (Expenses + Dashboard use the cap; the Citadel screen is untouched); // 6.1074.0 Carry handover only when the renewal really holds the carried classes (edited out → attendance stays on the old package); // 6.1073.0 Advertising statement PDF: a proper branded report (logo, summary, calculation, activities, invoices) in English and Arabic; // 6.1072.0 Attendance: the row TOTAL / RATE are the package's attended classes over its classes (never the day filter's); attendance is ALWAYS recorded in the audit trail (even with the audit switched off); adding a class (sport + coach) already logged that day asks first. // 6.1071.0 Advertising statement screen (Finance, after Citadel): all the month's invoices + income without the Football Court bookings, the share, Excel/PDF; // 6.1070.0 Advertising share: the income it is taken on no longer includes the Football Court bookings (football memberships, the pool and the rest stay); the pending row says so. // 6.1069.0 The member "Edit sport" dialog no longer has a Group select — groups are managed on the Groups screen (and a class's 👥 Students) only. // 6.1068.0 Classes: the student search keeps the cursor in its box after every letter (the page was rebuilt on each keystroke and the second letter went nowhere). // 6.1067.0 Groups, integrated: a Mixed member picks any groups (guest of those classes); Schedule filter by group (+ classes without a group); the Classes screen is driven by groups (group chip, no-group flag + KPI, group filter, print / Excel from the same roster). // 6.1066.0 A member document can no longer outgrow Firestore's 1 MiB limit through the auto-renew histories: autoRenewCancelled / autoRenewLog are write-only, trimmed (log: last 50, cancelled: last 20) and REPLACE the cloud copy instead of being element-merged with it (members/268 reached 1,049,619 bytes and could not be saved). // 6.1065.0 Schedule: the member filter follows the member's GROUP (in a group linked to schedule slots → only those classes of that sport); the red cloud-save bar names the refused documents (window.__refusedWrites). // 6.1064.0 Class students: one dialog (👥 Students) to see / add / remove the students of a class — from the Schedule class dialog, the Classes screen and the member's Edit-sport (optional Group select); the Schedule hover shows the class's students; the class's group is the single truth (a class with no group gets one on the first student added). // 6.1063.0 Groups: the coach list of a group shows only the coaches who teach that sport (same rule as the Schedule); a group's current coach always stays in its own list. // 6.1062.0 The red "NOT saved to the cloud" bar: a network blip (unavailable / timeout) no longer flashes it — it waits 15 s and a good save cancels it; the bar now names the real error code, and the last codes are kept in window.__cloudErrLog. // 6.1061.0 Groups: clearer screen (sport tabs with without-group counts, summary strip, tidier cards), open to reception; optional group link from the Schedule class dialog (none / a group / a new group for the class) and from the member profile (a select per sport). // 6.1060.0 Court Bookings: reception can Collect a booking's balance (invoice PDF stays admin); the temporary "Citadel · Class Differences" page is removed. // 6.1059.0 Groups: ONE screen for all sports (it grew out of Swimming Groups; old groups kept) — a subscriber has a group per sport, groups link to Schedule slots (cell shows the group, Classes roster = group members) and the member profile shows his group per sport or no group; Court Bookings: reception sees the numbers (collect / invoice stay admin). // 6.1058.0 Package attendance print: the subscription start and end are two big boxes (date + weekday) with the duration in days, instead of one small line. // 6.1057.0 Citadel screen: a top card "What we owe Citadel" (Income × rate − Already paid = Still to pay) and ONE income table (Football / Swimming: memberships + rent) replace the two overlapping summaries and the settlement table; PDF / Excel unchanged. // 6.1056.0 Expenses: the pending Citadel and Salaries rows (whole row + name) open their own screens on that month (admin only); Pay buttons unchanged. // 6.1055.0 Expenses: Salary expense rows and the pending Salaries row are links that open the Salaries screen on their month (admin only). // 6.1054.0 Expenses: a pending Salaries row for the current month (admin only, not in the total) with a Pay button that opens the Salaries screen. // 6.1053.0 Court Bookings · Customer view: WhatsApp buttons — Send all (one message confirming every upcoming booking) and a 💬 per booking. // 6.1052.0 Court Bookings · Customer view: the customer card shows the phone number (WhatsApp link). // 6.1051.0 Salaries: a coach / staff who left stays listed up to and including his last month worked (his leave date); after that only while a month holds money for him. // 6.1050.0 Salaries: a coach / staff who left is listed only while the month holds money for them (pay, owed, advance, pending, carried, late adjustment, or paid); the Inactive list still shows everyone; same rule for the payroll CSV. // 6.1049.0 Court Bookings: new Customer view — type a phone number to list that customer's court bookings from today to their last booking (totals, paid/due; reception sees no money). // 6.1048.0 Payments start on DUE: rental booking, renew / add a sport, sale and manual invoice now default to unpaid (new member already did); pick Paid / type an amount to record a payment. // 6.1047.0 Members list: an Attendance column (classes attended / package classes, coloured) is now on by default, and cell padding is tighter so the extra column fits. // 6.1046.0 Country codes: +972 added as Palestine (فلسطين) next to +970. Members list: the text, avatars, badges and action buttons grow with the screen width (13px up to ~1600px wide, 17px from ~2100px) so wide screens use their space. // 6.1045.0 Members table: Renew, Switch, Edit and Delete are four separate columns (icon buttons under their own headers, not sortable); the sibling-copy (duplicate) button is removed from the rows (it stays in the member card); the Mobile number itself opens WhatsApp in a new tab. // 6.1044.0 Mobile country-code picker: fixed the plain dropdown covering the country list (only one popup now, with names + search), and the list is the whole world (188 countries, English + Arabic names, search by name or code; Canada = +1). Numbers without a '+' are still guessed only against the original 35, so no existing phone changes. // 6.1043.0 Members table: Mobile is its own column; default columns are Member (name EN), Arabic Name, Mobile, Sport, Status, Actions — Nationality, Birthdate, Coach, Attendance, Last Renewal, Expiry, Invoice show only when ticked in Columns (old saved picks are ignored once; new picks save under memberColsV3). // 6.1042.0 'Export expired' is now also shown to reception (admin + reception only; coach / student never). // 6.1041.0 Members: new 'Export expired' button — expired members with Name EN, Name AR, Mobile, Expired date, every activity and Nationality, newest expiry first (CSV with BOM so Arabic opens right in Excel). // 6.1040.0 Reception can cancel a court booking (Cancel booking button shows for reception, deleteRental allows admin + reception, and the cancel is written to the audit log). // 6.1039.0 The 'Another device also edited…' notice shows to the ADMIN only, and now says what really happens (both edits merged; a same-field clash keeps this device's value). // 6.1038.0 Members page: the 'N of N · N incl. N archived' count line is hidden for reception (still shown to the admin). // 6.1037.0 Backup download is ADMIN ONLY (a real admin account): the Backup buttons (Dashboard, Data & Backup, Backup now) are removed for reception / coach / student, and downloadBackup / downloadFullBackup refuse for them — the silent safety copies and the reminder too. // 6.1036.0 Merge invoices: the merged invoice now carries every payment row (date + method) of the invoices it replaces — it was built with no ledger, so it read as paid-in-full with no Paid on date, even when a source was unpaid. // 6.1035.0 Edit Member: the member's sports are read-only there — EVERY sport period is listed (sport, coach, dates, classes, price/paid, state) with its own ✎ to edit that period; existing rows are kept untouched on Save and + Add sport still adds a new sport. // 6.1034.0 (1) Reception: the package ✎ edit button is open and the Paid column shows what each sport has paid (other money stays hidden). (2) Destructive actions (delete sport / package / member, restore, reset, fix-file apply, auto-renew…) are always written to the audit log even when it is switched off. // 6.1033.0 (1) Product Sales: a Net profit card, column, sort and CSV columns (revenue minus the cost of what was sold — the cost saved on the sale line, else the product's current cost; lines with no known cost are flagged and counted as 0; admin only), and a normal month dropdown (every month with a sale, newest first). (2) Salaries: what each coach earned on one day (classes attended that day x the per-class commission, plus bonus and the expiry settlement of packages that ended that day).
+const APP_VERSION = '6.1211.0';   // 6.1211.0 Deposit to bank: All / Half buttons and a live 'stays with me' line, so a part deposit is obvious. | 6.1210.0 Removed the ended 20% camp offer from the welcome-back message. | 6.1209.0 WhatsApp messages: Arabic grammar and sport names, female and adult wording, real camp name, rental greeting and room, club name in payment reminders. | 6.1208.0 Completed message: reads coach-named attendance, names only recent finishes, ended sports no longer 'still going strong', emojis in WhatsApp links fixed. | 6.1207.0 Coach target from Dec: 25 → 250, 35 → 500; reception 100 → 500; coaches and reception see their own Targets screen. | 6.1206.0 Closed month: only the admin can change its money, from any screen. | 6.1205.0 A self-registered mobile login that is not a member's number reads nothing. | 6.1204.0 Pay salary: asks to confirm when the payment is more than what is due. | 6.1203.0 Month Reconciliation: the Total revenue line shows the money received now for older months, so the sum adds up.   // 6.1202.0 Logout clears the device (only when all changes are in the cloud); the club document is readable only by users the club knows.   // 6.1201.0 Speed: salary calculation loops each coach's invoices only; the audit log loads when a screen needs it.   // 6.1200.0 QC batch 2: safe inline handlers, CSV formula guard, no local password on the cloud site, club doc cannot be deleted, split/merge cash, Edit Invoice guards, Trash/member lookup speed.   // 6.1199.0 QC fixes: Login Logs role escaped + loginLogs rule capped; Payments Analysis counts refunds; no junk month from a dateless invoice.   // 6.1198.0 Member first password is random (kept on the member only until the welcome is sent).   // 6.1175.0 Sync conflicts (Trash) record which field differed and who wrote the cloud copy. 6.1168.0 Salaries: a late adjustment is no longer added twice after payment. 6.1167.0 Validity list has 3 weeks (21 days). 6.1166.0 Member card: the group chip shows its days in brackets. 6.1165.0 QC fixes 2: the invoice PDF Arabic block is Arabic only; a refund can never exceed what was paid; null entries in payments / subscriptions are skipped; renewing an identical period keeps its confirm guard (test added). 6.1164.0 Money panel lists only the sports that still have a balance. 6.1163.0 QC fixes: Edit invoice amount rescales the lines (an amount under what was paid is refused); Advertising screen works again; names escaped in the Switch / Withdraw dialog titles; same sport under two coaches keeps both enrollment rows; a withdrawn sport stops counting as current and the coach no longer lists the member. 6.1162.0 Month pickers list a month that already has data (Dec invoices on Due Payment). 6.1161.0 Dashboard: salaries line shows only what is still to pay. 6.1160.0 Dashboard: Citadel removed from the unpaid line. 6.1159.0 Member photo: 📷 Upload photo (any picture; face found, shrunk to ~2-4 KB, confirmed before Save). 6.1158.0 ID scan: the Arabic name is re-read on its own line (fixes the lost first word); a flag when a word of the English name is unreadable. 6.1157.0 Photo from the ID is taken BY ITSELF (face detector, shown for confirmation); Dashboard Net Profit card = profit − due with the full-collection profit under it. 6.1156.0 Member photo is seen by admin, reception, the coach and the member himself (attendance sheet, coach student list, member page); the audit log never carries a picture. 6.1155.0 Citadel: the 1,100 owed amount no longer shows on the Dashboard / Expenses and the Citadel Report page is removed (the Citadel screen in Settings is unchanged). 6.1154.0  6.1154.0 Dashboard profit = revenue − (expenses + salaries ALREADY PAID OUT incl. advances / extras / external coaches + salaries still to pay + rent + Citadel). 6.1153.0 Member photo from the scanned ID: frame the face, a 96px thumbnail (~2 KB), admin + reception only. 6.1152.0 Edit invoice: the SKU (size) shows next to each linked product. 6.1151.0 Coach My Salary: a card with what he earned TODAY only. 6.1150.0 Edit invoice: a Delete button per product when the invoice has several (back to stock, total drops, refund). 6.1149.0 A sport used by members / classes that fell out of the sports list (Baby Gym) is put back automatically (admin). 6.1148.0 Deleting a product invoice asks to put the units back in stock (full return on the sale). 6.1147.0 Validity: a 7 weeks (49 days) option. 6.1146.0 One nationality per nationality (Qatar → Qatari…): ID scan + member form normalise it. 6.1145.0 Citadel Report: every real invoice of the period is listed again (customer, date, amount) beside the agreed monthly amount. 6.1144.0 Edit-sport popup: the START date is editable (the end, renewal record, enrollment and revenue month follow). 6.1143.0 Dashboard profit counts the TOTAL net salaries (paid + still to pay): paying a coach no longer changes it. 6.1142.0 Citadel Report: the share is the AGREED monthly amount (default 1,100, typed per month), no invoice list. 6.1141.0 Member History: status worked out from dates + classes; new columns (days, classes, invoice + due), cards (due now, attendance, renewal gap), member since. 6.1140.0 Cash in Hand: payments list open by default, Count history collapsed. 6.1139.0 Fixed salary starts at the joining month (no pay before joinedDate). 6.1138.0 Coach My Salary page + payslip lead with the NET (no Gross card or column for the coach). 6.1137.0 Reminder: regular package + camp = the regular reminder + a thank-you line per camp (not the camp-only message). 6.1136.0 Court booking matches the rental customer by canonical mobile (no more duplicate customers). 6.1135.0 Black list: red label, hidden from Expiring + renewal reminders, only the admin can renew. 6.1134.0 Dashboard expenses card = operating + net salaries still to pay + unpaid rent/Citadel (no gross payroll figure). 6.1133.0 Advertising is no longer shown as owed on the Dashboard or as a pending row on Expenses (its own page unchanged). 6.1132.0 ID scan: full English name (J read as ]), Arabic name no longer the address line, serial never read as QID. 6.1131.0 Salaries footer: the Net total now shows 'Paid X' beside it and the still-to-pay equation adds extra-paid. 6.1130.0 Salaries screen: a clear 'Still to pay' row under the total (total net − already paid + negative balances), the figure in the top line, Gross and Net explained in the headers; 6.1129.0 Dashboard Net Profit counts ONLY the salaries still to pay for the open months (paid salaries leave it); 6.1128.0 Dashboard: expenses card back on the full accrual + a net-still-to-pay line; Net Profit counts the open months as paid so far + still to pay; Salaries footer shows 'Still to pay'; 6.1127.0 Attendance: Clear filters button; the admin opens on the Attended filter; 6.1126.0 Dashboard expenses card: the salary part is only the NET still to pay (what was already paid leaves it); profit + charts unchanged; 6.1125.0 Dashboard expenses card: a new line with the NET salaries still to pay this month (same figure and people as the Salaries screen's Pay buttons) next to payroll earned (gross + external coaches); 6.1124.0 Attendance screen: the Mobile column is removed, the Age column is bold and has a separator line on each side; 6.1123.0 Group print sheet + WhatsApp share show the group's days and hours from its linked schedule slots (Group 1: Mon 17:00 · Tue 17:00 …); 6.1122.0 Attendance screen: new Age and Mobile columns next to the student; 6.1121.0 Member profile Groups strip is read-only: only HIS group name per sport (no select listing every group; changing the group is on the Groups screen); 6.1120.0 A cleared attendance cell stays cleared even when this device never had it in its sync base (another device's mark came back after refresh: Wadha day 24); 6.1119.0 Group print sheet now shows phone, package status + end date, classes used, amount due (for reception); 6.1118.0 Fix files can add a package together with its invoice and move a plain-grid class to the Mixed grid (for the Alshahrani renewal file); Audit log retention REMOVED (back to the immutable audit trail, rules unchanged) — owner decision; Performance: Expiring draws the first 80 rows of a long section and builds the WhatsApp text on press (3.7 MB → 0.8 MB), one shared WhatsApp icon, Charts/Reports/Dashboard remember two repeated calculations, Classes skips off-screen cards; Targets screen is ADMIN ONLY again (hidden from reception and coaches); Court Bookings: a Month tab (the whole month as a calendar, every day with its bookings, totals, ◀ ▶ between months); Search boxes: spaces (anywhere, trailing, pasted numbers with spaces or +974) never hide a match — Rentals, rental customers, families, trash, expenses, welcome, accounts, transactions, groups, staff all use the one shared matcher; Court bookings: every Football class on the club schedule is always FREE there (customer-labelled slots too); paid bookings are made on the court screen only; the Schedule → rentals button is gone; Court bookings: a booking made from the schedule opens again (it was treated as a schedule block, so Collect / Cancel / Edit did nothing); a booking with no invoice says so and has Create invoice (due); Salary date range: a range that began on the 1st counted every earlier month too (Aziz 1–25 Nov showed 14,107 instead of ≈6,531) — a range is now always cum(end) − cum(day before the start); Schedule → rentals dialog: each slot shows its days + hours (Tue 17:00–19:00 · Sat 17:00–19:00) so it is clear whose slot it is before choosing the customer; Members list: the attendance count (and sort, status) counts coach-specific cells like the member card (Tallal 0/12 → 9/12); Pay slip: a Mixed line says which sport the classes were; a date range counts only its own dates for Mixed (earlier months were counted again); (merged build: includes the Private defaults + reception target by join date); Member card: the phone number is plain text, only the WhatsApp icon is a link; Private: no percentages shown to reception, reception takes no share of a private package by default; the reception target is split between those who had joined by that month; Private: no percentages written where reception works, reception takes NO share of a private package by default, the reception target is split between those who had joined the club by that month (+ 'in the club since' on his Targets screen); Groups: a Mixed tab beside the sports — every Mixed student with the groups (of any sport) he is a guest of, and Choose groups; Member card: status beside the name, compact, Contact / Sports / Dates / Payments start folded; Salaries range: the top Print button removed, a 🖨 on each person's row prints his pay slip; Member card: every section folds, the phone is smaller + bold with no 'WhatsApp' word (just the icon); Citadel invoices table: filters on the column headers + paging (the two dropdowns gone); member card: tidier hero (clean meta chips, no empty badges) with a big, grouped, tappable mobile number + WhatsApp button in the hero and the contact card; 6.1095.0 Member card: Get Invoice + Attendance EN/AR/CSV buttons removed (each sport has its own), the buttons are back in the footer at the bottom, the long tables fold; Salaries Print = one pay slip per person (same look as the monthly slip); Citadel Report PDF + Excel are the full report like the original (summaries, settlement, the people's invoices up to the one that passes the cap, oldest first); 6.1092.0 Salaries: the blue help banner removed; 6.1091.0 Salaries: the 🖨 Print of a day / date range prints one pay slip per person, the same look as the monthly pay slip; Salaries: the 'Commission: By attendance' badge removed; Private %: the coach-extra and reception-share defaults moved from the Salaries bar to Preferences (reception 5% by default); Salaries: print the day / range report; fixed salary by days: joining day, leave date and a raise from a DATE (old amount before it, new from it); Staff / Cleaner form = fixed salary only, no commission options; Salaries: 🖨 Print the report for the chosen day / range (summary + the lines behind each coach); Member card redesign: hero header, KPI tiles on top, three titled info cards, a Quick actions strip, a lighter footer; fixed salary in the JOINING month counts from the joining day (joined 21st = 10/30); a new staff/coach starts with Joined = today; Salaries: pay for ONE day or a date range (from → to), a calculation only; Citadel Report: top card = the share only, month-by-month table removed, sections fold, each month's share stops at the invoice that PASSES the cap (that invoice counts in full; Expenses + Dashboard use the same number); Citadel Report: invoices listed per month only until the share reaches the cap (income up to 5,000), the rest not counted, nothing deleted; Groups: the Mixed members are listed on every sport's screen under a separator and can be dragged/assigned as a group's guests; original Citadel screen: Already paid / Still to pay boxes removed, the income + invoices tables fold and unfold; the original Citadel screen moved to the System (Settings) group (own fixed code); Citadel Report is the Finance screen; the original Citadel screen has its OWN fixed code in the source (4242), independent of the system PIN and Preferences, re-locks on leaving; Citadel Report marks the invoice where the monthly share reaches the cap + the ones after it; the original Citadel screen opens with the system PIN (4242); the pending Citadel row opens the report; // 6.1075.0 Citadel Report screen: the Citadel share capped at 1,500 a month (Expenses + Dashboard use the cap; the Citadel screen is untouched); // 6.1074.0 Carry handover only when the renewal really holds the carried classes (edited out → attendance stays on the old package); // 6.1073.0 Advertising statement PDF: a proper branded report (logo, summary, calculation, activities, invoices) in English and Arabic; // 6.1072.0 Attendance: the row TOTAL / RATE are the package's attended classes over its classes (never the day filter's); attendance is ALWAYS recorded in the audit trail (even with the audit switched off); adding a class (sport + coach) already logged that day asks first. // 6.1071.0 Advertising statement screen (Finance, after Citadel): all the month's invoices + income without the Football Court bookings, the share, Excel/PDF; // 6.1070.0 Advertising share: the income it is taken on no longer includes the Football Court bookings (football memberships, the pool and the rest stay); the pending row says so. // 6.1069.0 The member "Edit sport" dialog no longer has a Group select — groups are managed on the Groups screen (and a class's 👥 Students) only. // 6.1068.0 Classes: the student search keeps the cursor in its box after every letter (the page was rebuilt on each keystroke and the second letter went nowhere). // 6.1067.0 Groups, integrated: a Mixed member picks any groups (guest of those classes); Schedule filter by group (+ classes without a group); the Classes screen is driven by groups (group chip, no-group flag + KPI, group filter, print / Excel from the same roster). // 6.1066.0 A member document can no longer outgrow Firestore's 1 MiB limit through the auto-renew histories: autoRenewCancelled / autoRenewLog are write-only, trimmed (log: last 50, cancelled: last 20) and REPLACE the cloud copy instead of being element-merged with it (members/268 reached 1,049,619 bytes and could not be saved). // 6.1065.0 Schedule: the member filter follows the member's GROUP (in a group linked to schedule slots → only those classes of that sport); the red cloud-save bar names the refused documents (window.__refusedWrites). // 6.1064.0 Class students: one dialog (👥 Students) to see / add / remove the students of a class — from the Schedule class dialog, the Classes screen and the member's Edit-sport (optional Group select); the Schedule hover shows the class's students; the class's group is the single truth (a class with no group gets one on the first student added). // 6.1063.0 Groups: the coach list of a group shows only the coaches who teach that sport (same rule as the Schedule); a group's current coach always stays in its own list. // 6.1062.0 The red "NOT saved to the cloud" bar: a network blip (unavailable / timeout) no longer flashes it — it waits 15 s and a good save cancels it; the bar now names the real error code, and the last codes are kept in window.__cloudErrLog. // 6.1061.0 Groups: clearer screen (sport tabs with without-group counts, summary strip, tidier cards), open to reception; optional group link from the Schedule class dialog (none / a group / a new group for the class) and from the member profile (a select per sport). // 6.1060.0 Court Bookings: reception can Collect a booking's balance (invoice PDF stays admin); the temporary "Citadel · Class Differences" page is removed. // 6.1059.0 Groups: ONE screen for all sports (it grew out of Swimming Groups; old groups kept) — a subscriber has a group per sport, groups link to Schedule slots (cell shows the group, Classes roster = group members) and the member profile shows his group per sport or no group; Court Bookings: reception sees the numbers (collect / invoice stay admin). // 6.1058.0 Package attendance print: the subscription start and end are two big boxes (date + weekday) with the duration in days, instead of one small line. // 6.1057.0 Citadel screen: a top card "What we owe Citadel" (Income × rate − Already paid = Still to pay) and ONE income table (Football / Swimming: memberships + rent) replace the two overlapping summaries and the settlement table; PDF / Excel unchanged. // 6.1056.0 Expenses: the pending Citadel and Salaries rows (whole row + name) open their own screens on that month (admin only); Pay buttons unchanged. // 6.1055.0 Expenses: Salary expense rows and the pending Salaries row are links that open the Salaries screen on their month (admin only). // 6.1054.0 Expenses: a pending Salaries row for the current month (admin only, not in the total) with a Pay button that opens the Salaries screen. // 6.1053.0 Court Bookings · Customer view: WhatsApp buttons — Send all (one message confirming every upcoming booking) and a 💬 per booking. // 6.1052.0 Court Bookings · Customer view: the customer card shows the phone number (WhatsApp link). // 6.1051.0 Salaries: a coach / staff who left stays listed up to and including his last month worked (his leave date); after that only while a month holds money for him. // 6.1050.0 Salaries: a coach / staff who left is listed only while the month holds money for them (pay, owed, advance, pending, carried, late adjustment, or paid); the Inactive list still shows everyone; same rule for the payroll CSV. // 6.1049.0 Court Bookings: new Customer view — type a phone number to list that customer's court bookings from today to their last booking (totals, paid/due; reception sees no money). // 6.1048.0 Payments start on DUE: rental booking, renew / add a sport, sale and manual invoice now default to unpaid (new member already did); pick Paid / type an amount to record a payment. // 6.1047.0 Members list: an Attendance column (classes attended / package classes, coloured) is now on by default, and cell padding is tighter so the extra column fits. // 6.1046.0 Country codes: +972 added as Palestine (فلسطين) next to +970. Members list: the text, avatars, badges and action buttons grow with the screen width (13px up to ~1600px wide, 17px from ~2100px) so wide screens use their space. // 6.1045.0 Members table: Renew, Switch, Edit and Delete are four separate columns (icon buttons under their own headers, not sortable); the sibling-copy (duplicate) button is removed from the rows (it stays in the member card); the Mobile number itself opens WhatsApp in a new tab. // 6.1044.0 Mobile country-code picker: fixed the plain dropdown covering the country list (only one popup now, with names + search), and the list is the whole world (188 countries, English + Arabic names, search by name or code; Canada = +1). Numbers without a '+' are still guessed only against the original 35, so no existing phone changes. // 6.1043.0 Members table: Mobile is its own column; default columns are Member (name EN), Arabic Name, Mobile, Sport, Status, Actions — Nationality, Birthdate, Coach, Attendance, Last Renewal, Expiry, Invoice show only when ticked in Columns (old saved picks are ignored once; new picks save under memberColsV3). // 6.1042.0 'Export expired' is now also shown to reception (admin + reception only; coach / student never). // 6.1041.0 Members: new 'Export expired' button — expired members with Name EN, Name AR, Mobile, Expired date, every activity and Nationality, newest expiry first (CSV with BOM so Arabic opens right in Excel). // 6.1040.0 Reception can cancel a court booking (Cancel booking button shows for reception, deleteRental allows admin + reception, and the cancel is written to the audit log). // 6.1039.0 The 'Another device also edited…' notice shows to the ADMIN only, and now says what really happens (both edits merged; a same-field clash keeps this device's value). // 6.1038.0 Members page: the 'N of N · N incl. N archived' count line is hidden for reception (still shown to the admin). // 6.1037.0 Backup download is ADMIN ONLY (a real admin account): the Backup buttons (Dashboard, Data & Backup, Backup now) are removed for reception / coach / student, and downloadBackup / downloadFullBackup refuse for them — the silent safety copies and the reminder too. // 6.1036.0 Merge invoices: the merged invoice now carries every payment row (date + method) of the invoices it replaces — it was built with no ledger, so it read as paid-in-full with no Paid on date, even when a source was unpaid. // 6.1035.0 Edit Member: the member's sports are read-only there — EVERY sport period is listed (sport, coach, dates, classes, price/paid, state) with its own ✎ to edit that period; existing rows are kept untouched on Save and + Add sport still adds a new sport. // 6.1034.0 (1) Reception: the package ✎ edit button is open and the Paid column shows what each sport has paid (other money stays hidden). (2) Destructive actions (delete sport / package / member, restore, reset, fix-file apply, auto-renew…) are always written to the audit log even when it is switched off. // 6.1033.0 (1) Product Sales: a Net profit card, column, sort and CSV columns (revenue minus the cost of what was sold — the cost saved on the sale line, else the product's current cost; lines with no known cost are flagged and counted as 0; admin only), and a normal month dropdown (every month with a sale, newest first). (2) Salaries: what each coach earned on one day (classes attended that day x the per-class commission, plus bonus and the expiry settlement of packages that ended that day).
 // prev:   // 6.1032.0 Restore guard: a backup file that holds more than 20% fewer members or invoices than the app has now, or whose name says PARTIAL, is REFUSED (it would delete the difference) — only typing RESTORE overrides it; an old file or one with far fewer expenses / salaries / rentals / sales only warns. The same guard protects the on-device snapshot restore.
 // prev:   // 6.1031.0 Backup buttons: the lazy audit log is loaded before the file is written, so a backup is always complete (about 8 MB, no longer sometimes 3); if the audit log cannot be loaded you are asked and the file is named -no-audit; a coach / student login (which only sees part of the data) is warned and its file is named -PARTIAL-<role> so it is never mistaken for a full backup. The silent safety copies taken before bulk operations are unchanged.
 // prev:   // 6.1030.0 Member status: a finished Summer Camp no longer makes a member 'Completed' while another sport of his has a RUNNING package — even when that sport has no enrollment row on the card (the only one affected today read Completed with an active Taekwondo).
@@ -4358,6 +4358,24 @@ function isRealPhone(phone) {
   return true;
 }
 
+// v6.1208 — wa.me's redirect turns emojis into "�", so links with a message go to api.whatsapp.com directly
+function waUrlFix(url) {
+  const u = String(url || ''), head = 'https://wa.me/', i = u.indexOf('?text=');
+  if (u.indexOf(head) !== 0 || i < 0) return url;
+  const phone = u.slice(head.length, i);
+  return 'https://api.whatsapp.com/send?' + (phone ? 'phone=' + phone + '&' : '') + u.slice(i + 1);
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest && e.target.closest('a[href^="https://wa.me/"]');
+    if (a) a.setAttribute('href', waUrlFix(a.getAttribute('href')));
+  }, true);
+}
+if (typeof window !== 'undefined' && typeof window.open === 'function') {
+  const _open = window.open;
+  window.open = function (url, ...rest) { return _open.call(window, waUrlFix(url), ...rest); };
+}
+
 function waLink(phone, text) {
   if (!isRealPhone(phone)) return null;
   const clean = String(phone).replace(/[^\d]/g, '');
@@ -4398,7 +4416,7 @@ const DEFAULT_REMINDER_TEMPLATES = {
 
 Your {sport} membership at Black Stars Sports Club expired {daysAgo} ago (on {expiry}).
 
-We miss you on the mat! 🥋 Come back and pick up right where you left off — your goals are still waiting 💪🔥
+We miss you at the club! ⭐ Come back and pick up right where you left off — your goals are still waiting 💪🔥
 
 Renew today and let's get back to work 🌟
 
@@ -4407,7 +4425,7 @@ Renew today and let's get back to work 🌟
 
 انتهى اشتراكك في {sport} بنادي بلاك ستارز الرياضي منذ {daysAgo} (بتاريخ {expiry}).
 
-اشتقنا لك على البساط! 🥋 عُد وأكمل من حيث توقفت — أهدافك ما زالت تنتظرك 💪🔥
+اشتقنا لك في النادي! ⭐ عُد وأكمل من حيث توقفت — أهدافك ما زالت تنتظرك 💪🔥
 
 جدد اشتراكك اليوم ولنعد إلى التدريب 🌟
 
@@ -4416,33 +4434,33 @@ Renew today and let's get back to work 🌟
 
 Friendly reminder: your {sport} membership at Black Stars Sports Club expires in {daysLeft} (on {expiry}) ⏳
 
-Don't break your momentum now! 🔥 Renew today and keep training toward your goals 💪 See you on the mat 🥋
+Don't break your momentum now! 🔥 Renew today and keep training toward your goals 💪 See you at training 💪
 
 ⭐ Black Stars Sports Club`,
   expiring_ar: `مرحباً {nameArabic} 👋
 
 تذكير ودّي: اشتراكك في {sport} بنادي بلاك ستارز الرياضي سينتهي خلال {daysLeft} (بتاريخ {expiry}) ⏳
 
-لا توقف اندفاعك الآن! 🔥 جدد اشتراكك اليوم وواصل التقدّم نحو أهدافك 💪 نراك على البساط 🥋
+لا توقف اندفاعك الآن! 🔥 جدد اشتراكك اليوم وواصل التقدّم نحو أهدافك 💪 نراك في التمرين 💪
 
 ⭐ نادي بلاك ستارز الرياضي`,
   completed_en: `Hi {name} 👋
 
-Congratulations — you've completed all your {sport} sessions at Black Stars Sports Club! 🎉🥋
+Congratulations — you've completed all your {sport} sessions at Black Stars Sports Club! 🎉
 
 You put in the work and it shows 💪 Ready for the next round? Renew now to keep the momentum going 🔥
 
 ⭐ Black Stars Sports Club`,
   completed_ar: `مرحباً {nameArabic} 👋
 
-مبارك — لقد أكملت جميع حصص {sport} بنادي بلاك ستارز الرياضي! 🎉🥋
+مبارك — لقد أكملت جميع حصص {sport} بنادي بلاك ستارز الرياضي! 🎉
 
 بذلت جهداً رائعاً وظهرت النتيجة 💪 جاهز للجولة القادمة؟ جدّد الآن لتواصل تقدّمك 🔥
 
 ⭐ نادي بلاك ستارز الرياضي`,
   trial_en: `Hi {name} 👋
 
-It was great having you at Black Stars Sports Club for your {sport} trial! 🥋 Our coaches were impressed 💪
+It was great having you at Black Stars Sports Club for your {sport} trial! ⭐ Our coaches were impressed 💪
 
 Ready to make it official? Join us and start your journey — your spot is waiting and the team can't wait to train with you 🔥
 
@@ -4451,7 +4469,7 @@ Reply here and we'll get you set up 🌟
 ⭐ Black Stars Sports Club`,
   trial_ar: `مرحباً {nameArabic} 👋
 
-سعدنا بوجودك في نادي بلاك ستارز الرياضي في حصة {sport} التجريبية! 🥋 وقد أعجب المدربون بأدائك 💪
+سعدنا بوجودك في نادي بلاك ستارز الرياضي في حصة {sport} التجريبية! ⭐ وقد أعجب المدربون بأدائك 💪
 
 جاهز للانضمام رسمياً؟ ابدأ رحلتك معنا — مكانك بانتظارك والفريق متحمس للتدريب معك 🔥
 
@@ -4596,7 +4614,7 @@ function fmtDateTime(iso) {
 function buildTrialFollowupMessage(t) {
   if (!t) return '';
   const sportEn = t.sport || 'training';
-  const sportAr = t.sport || 'التدريب';
+  const sportAr = t.sport ? sportNameAR(t.sport) : 'التدريب';
   const coach = t.coachId ? coachName(t.coachId) : '';
   function fill(tpl, isArabic) {
     return tpl
@@ -4605,7 +4623,7 @@ function buildTrialFollowupMessage(t) {
       .replace(/\{sport\}/g, isArabic ? sportAr : sportEn)
       .replace(/\{coach\}/g, coach);
   }
-  const ar = fill(reminderTemplate('trial_ar'), true);
+  const ar = arForMember(t, fill(reminderTemplate('trial_ar'), true));
   const en = fill(reminderTemplate('trial_en'), false);
   return `${ar}\n\n— — — — — — —\n\n${en}`;
 }
@@ -4614,8 +4632,33 @@ function buildTrialFollowupMessage(t) {
 // seasonal, so instead of "renew your camp" this invites them to the club's YEAR-ROUND activities.
 // The activity list is built LIVE from the club's enabled sports (minus the camp + the Mixed package),
 // so it stays current — with each sport's emoji and its Arabic name.
+// v6.1209 — Arabic wording helpers for messages
+function arCount(n, one, two, few, many) {
+  const r = n % 100;
+  return n === 1 ? one : n === 2 ? two : (r >= 3 && r <= 10) ? n + ' ' + few : (r >= 11) ? n + ' ' + many : n + ' ' + one.split(' ')[0];
+}
+function arDays(n) { return arCount(n, 'يوم واحد', 'يومين', 'أيام', 'يوماً'); }
+function arClasses(n) { return arCount(n, 'حصة واحدة', 'حصتين', 'حصص', 'حصة'); }
+function arSports(list) {
+  const a = (list || []).map(s => sportNameAR(s));
+  if (a.length < 2) return a[0] || '';
+  const last = a[a.length - 1];
+  return a.slice(0, -1).join('، ') + (/^[A-Za-z]/.test(last) ? ' و ' : ' و') + last;
+}
+function isFemaleMember(m) { return !!m && (/^f/i.test(String(m.gender || '')) || /أنثى/.test(String(m.gender || ''))); }
+const AR_FEMALE_WORDS = [['عُد وأكمل', 'عُودي وأكملي'], ['توقفت —', 'توقفتِ —'], ['لا توقف اندفاعك', 'لا توقفي اندفاعك'], ['لا تتوقف الآن', 'لا تتوقفي الآن'], ['جدد اشتراكك', 'جددي اشتراكك'], ['جدّد اشتراكك', 'جدّدي اشتراكك'], ['جدّد الآن', 'جدّدي الآن'], ['لتواصل ', 'لتواصلي '], ['وواصل ', 'وواصلي '], ['— واصل ', '— واصلي '], ['جاهز ', 'جاهزة '], ['مستمراً', 'مستمرة'], ['ابدأ رحلتك', 'ابدئي رحلتك'], ['ردّ علينا', 'ردّي علينا'], ['اختر نشاطك المفضّل وانضم', 'اختاري نشاطك المفضّل وانضمي']];
+function arForMember(m, text) { return isFemaleMember(m) ? AR_FEMALE_WORDS.reduce((s, [a, b]) => s.split(a).join(b), text) : text; }
+// the member's own camp (Summer / Autumn / Winter): latest camp package
+function memberCampName(m) {
+  const subs = ((m && m.subscriptions) || []).filter(s => s && isCampSport(s.activity)).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+  if (subs.length) return subs[subs.length - 1].activity;
+  const e = ((m && m.enrollments) || []).find(x => x && isCampSport(x.sport));
+  return e ? e.sport : (m && isCampSport(m.sport) ? m.sport : SUMMER_CAMP);
+}
+const MSG_SPORT_EMOJI = { 'MMA': '🥋', 'Boxing': '🥊', 'Kick Boxing': '🥊', 'Karate': '🥋', 'Taekwondo': '🥋', 'Gymnastic': '🤸', 'Football': '⚽', 'Swimming': '🏊', 'Baby Gym': '👶' };
 function campWinbackMessage(m) {
-  const _emoji = (s) => (typeof sportEmoji === 'function') ? sportEmoji(s) : '•';
+  const _emoji = (s) => MSG_SPORT_EMOJI[s] || '🏃';
+  const camp = memberCampName(m);
   const _ar = (s) => (typeof sportNameAR === 'function') ? sportNameAR(s) : s;
   // v6.594 — state.settings.sports holds OBJECTS ({name, enabled, order}), not strings — mapping them
   // directly printed "[object Object]". Normalise to enabled sport NAMES, ordered, minus camp + Mixed.
@@ -4632,16 +4675,14 @@ function campWinbackMessage(m) {
   const nameEn = m.name || '';
   const nameAr = m.nameArabic || m.name || '';
   const ar = `مرحباً ${nameAr} 👋\n\n`
-    + `سعدنا كثيراً بوجودك في المخيم الصيفي بنادي بلاك ستارز! 🌟 أهلاً بك مجدداً في النادي 🖤⭐\n\n`
+    + `سعدنا كثيراً بوجودك في ${sportNameAR(camp)} بنادي بلاك ستارز! 🌟 أهلاً بك مجدداً في النادي 🖤⭐\n\n`
     + `ولدينا أكثر من نشاط في انتظارك على مدار العام:\n${arList}\n\n`
-    + `🎁 عرض خاص لطلاب المخيم: خصم 20% على التايكوندو والكاراتيه!\n\n`
     + `اختر نشاطك المفضّل وانضم إلينا اليوم! 💪\n\n⭐ نادي بلاك ستارز الرياضي`;
   const en = `Hi ${nameEn} 👋\n\n`
-    + `It was great having you at our Summer Camp at Black Stars Sports Club! 🌟 Welcome back anytime 🖤⭐\n\n`
+    + `It was great having you at our ${camp} at Black Stars Sports Club! 🌟 Welcome back anytime 🖤⭐\n\n`
     + `And we've got more than one activity waiting for you all year round:\n${enList}\n\n`
-    + `🎁 Special offer for camp students: 20% OFF Taekwondo & Karate!\n\n`
     + `Pick your favourite and join us today! 💪\n\n⭐ Black Stars Sports Club`;
-  return `${ar}\n\n— — — — — — —\n\n${en}`;
+  return `${arForMember(m, ar)}\n\n— — — — — — —\n\n${en}`;
 }
 if (typeof window !== 'undefined') window.campWinbackMessage = campWinbackMessage;
 
@@ -4658,6 +4699,30 @@ function reminderSubjects(m) {
   }
   return { regular, camps };
 }
+// v6.1208 — a congratulation names the packages finished lately, not one that ended over 60 days ago
+function recentlyFinished(done) {
+  const cutoff = addDays(TODAY, -60);
+  const recent = (done || []).filter(d => !d.sub || !d.sub.end || String(d.sub.end).slice(0, 10) >= cutoff);
+  return recent.length ? recent : (done || []);
+}
+// v6.1208 — the member's OTHER sports: still running, or ended lately with classes unused
+function otherSportsState(m, finished) {
+  const ongoing = [], ended = [], cutoff = addDays(TODAY, -60);
+  for (const sp of memberRenewalSports(m)) {
+    if (!sp || finished.has(sp)) continue;
+    const sub = (m.subscriptions || []).filter(s => s && s.activity === sp && String(s.status || '').toLowerCase() !== 'withdrawn')
+      .sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))).slice(-1)[0];
+    if (!sub) { ongoing.push(sp); continue; }
+    if (sub.switchedAwayTo) continue;
+    const total = parseInt(subClassLimit(sub)) || 0;
+    const att = subLiveAttendance(m, sub, subAttendanceWindow(m, sub)).y || 0;
+    if (total > 0 && att >= total) continue;
+    const end = sub.end ? String(sub.end).slice(0, 10) : '';
+    if (!end || end >= TODAY) ongoing.push(sp);
+    else if (end >= cutoff && total > 0) ended.push({ sp, end, att, total });
+  }
+  return { ongoing, ended };
+}
 function buildReminderMessage(m, kind, daysFromToday) {
   // {sport} for the "completed" congratulation must name ONLY the sports the member
   // actually FINISHED (live attendance ≥ class limit) — NOT every enrolled sport, or a
@@ -4666,7 +4731,7 @@ function buildReminderMessage(m, kind, daysFromToday) {
   // Expired/expiring reminders still list every renewal sport. (v6.552)
   let _sports;
   if (kind === 'completed' && typeof completedSubsForRenewal === 'function') {
-    _sports = [...new Set(completedSubsForRenewal(m).map(d => d.sport).filter(Boolean))];
+    _sports = [...new Set(recentlyFinished(completedSubsForRenewal(m)).map(d => d.sport).filter(Boolean))];
     if (!_sports.length) _sports = memberRenewalSports(m);   // safety net: never blank {sport}
   } else {
     _sports = reminderSubjects(m).regular;
@@ -4679,18 +4744,20 @@ function buildReminderMessage(m, kind, daysFromToday) {
   const _campOnly = _sports.length > 0 && _sports.every(s => isCampSport((String(s || '').split(' · ')[0])));
   if (_campOnly && typeof campWinbackMessage === 'function') return campWinbackMessage(m);
   const sportEn = joinSports(_sports, '&') || 'membership';
-  const sportAr = joinSports(_sports, 'و') || 'membership';
+  const sportAr = arSports(_sports) || 'النادي';
   const coach = m.coachId ? coachName(m.coachId) : '';
   const expiry = fmtDate(m.expiryDate);
   // Days strings — Arabic uses Arabic numerals naturally via the locale; we
   // emit plain numbers since WhatsApp renders them correctly in both contexts
   const daysAbs = Math.abs(daysFromToday || 0);
   const daysAgoEn = daysAbs === 1 ? '1 day' : `${daysAbs} days`;
-  const daysAgoAr = daysAbs === 1 ? 'يوم واحد' : daysAbs === 2 ? 'يومين' : `${daysAbs} أيام`;
+  const daysAgoAr = arDays(daysAbs);
   const daysLeftEn = daysAbs === 0 ? 'today' : daysAbs === 1 ? '1 day' : `${daysAbs} days`;
-  const daysLeftAr = daysAbs === 0 ? 'اليوم' : daysAbs === 1 ? 'يوم واحد' : daysAbs === 2 ? 'يومين' : `${daysAbs} أيام`;
+  const daysLeftAr = daysAbs === 0 ? 'اليوم' : arDays(daysAbs);
 
   function fill(tpl, isArabic) {
+    // today: no "in today" / "0 days ago"
+    if (daysAbs === 0) tpl = tpl.replace('in {daysLeft}', 'today').replace('خلال {daysLeft}', 'اليوم').replace('{daysAgo} ago', 'today').replace('منذ {daysAgo}', 'اليوم');
     return tpl
       .replace(/\{name\}/g, m.name || '')
       .replace(/\{nameArabic\}/g, m.nameArabic || m.name || '')
@@ -4728,7 +4795,7 @@ function buildReminderMessage(m, kind, daysFromToday) {
     if (stats.length) {
       _left = stats.reduce((s, x) => s + x.left, 0);
       const enStat = stats.map(x => '📊 ' + x.sp + ': you attended ' + x.att + ' of ' + x.total + ' classes' + (x.left > 0 ? ' — ' + x.left + ' left' : ' — all used')).join('\n');
-      const arStat = stats.map(x => '📊 ' + x.sp + ': حضرت ' + x.att + ' من ' + x.total + ' حصص' + (x.left > 0 ? ' — متبقي ' + x.left : ' — استخدمت كل الحصص')).join('\n');
+      const arStat = stats.map(x => '📊 ' + sportNameAR(x.sp) + ': حضرت ' + x.att + ' من ' + arClasses(x.total) + (x.left > 0 ? ' — متبقي ' + x.left : ' — استخدمت كل الحصص')).join('\n');
       en = insBeforeSig(en, enStat);
       ar = insBeforeSig(ar, arStat);
     }
@@ -4740,14 +4807,14 @@ function buildReminderMessage(m, kind, daysFromToday) {
   }
   if (_carry > 0) {
     const enLine = `🎁 Good news: you still have ${_carry} ${_carry === 1 ? 'class' : 'classes'} left — renew and we'll carry ${_carry === 1 ? 'it' : 'them'} over to your new package, so nothing is lost 💪`;
-    const arLine = `🎁 خبر سعيد: لديك ${_carry === 1 ? 'حصة واحدة متبقية' : _carry === 2 ? 'حصتان متبقيتان' : _carry + ' حصص متبقية'} — جدّد اشتراكك وسنرحّلها إلى باقتك الجديدة، فلن تفقد شيئاً 💪`;
-    const _capEn = _left > _carry ? ' (up to ' + CARRY_FORWARD_MAX + ' classes carry over per package)' : '', _capAr = _left > _carry ? ' (يُرحَّل حتى ' + CARRY_FORWARD_MAX + ' حصص كحد أقصى لكل باقة)' : '';
+    const arLine = `🎁 خبر سعيد: لديك ${_carry === 1 ? 'حصة واحدة متبقية' : _carry === 2 ? 'حصتان متبقيتان' : _carry + ' حصص متبقية'} — جدّد اشتراكك وسنرحّل${_carry === 2 ? 'هما' : 'ها'} إلى باقتك الجديدة، فلن تفقد شيئاً 💪`;
+    const _capEn = _left > _carry ? ' (up to ' + CARRY_FORWARD_MAX + ' classes carry over per package)' : '', _capAr = _left > _carry ? ' (يُرحَّل حتى ' + arClasses(CARRY_FORWARD_MAX) + ' كحد أقصى لكل باقة)' : '';
     en = insBeforeSig(en, enLine + _capEn);
     ar = insBeforeSig(ar, arLine + _capAr);
   } else if (kind === 'expiring' && _left > 0 && /📊/.test(en)) {
     const _upto = Math.min(CARRY_FORWARD_MAX, _left);   // v6.1013 — 1 class left → say so, not 'up to 2'
     en = insBeforeSig(en, _upto === 1 ? '🎁 Renew and your remaining class carries over to your new package, so nothing is lost 💪' : '🎁 Renew and up to ' + _upto + ' of your remaining classes carry over to your new package, so nothing is lost 💪');
-    ar = insBeforeSig(ar, _upto === 1 ? '🎁 جدّد اشتراكك وسنرحّل حصتك المتبقية إلى باقتك الجديدة، فلن تفقد شيئاً 💪' : '🎁 جدّد اشتراكك وسنرحّل حتى ' + _upto + ' من حصصك المتبقية إلى باقتك الجديدة، فلن تفقد شيئاً 💪');
+    ar = insBeforeSig(ar, _upto === 1 ? '🎁 جدّد اشتراكك وسنرحّل حصتك المتبقية إلى باقتك الجديدة، فلن تفقد شيئاً 💪' : '🎁 جدّد اشتراكك وسنرحّل حتى ' + arClasses(_upto) + ' من حصصك المتبقية إلى باقتك الجديدة، فلن تفقد شيئاً 💪');
   } else if (kind === 'expired' && _left === 0 && typeof _left === 'number' && /📊/.test(en)) {
     en = insBeforeSig(en, '✅ You used all your classes — nothing to carry over; your new package starts fresh when you renew.');
     ar = insBeforeSig(ar, '✅ استخدمت كل حصصك — لا توجد حصص لترحيلها، وباقتك الجديدة تبدأ من جديد عند التجديد.');
@@ -4757,23 +4824,25 @@ function buildReminderMessage(m, kind, daysFromToday) {
   // ACTIVE in OTHER sports (finished Summer Camp but mid-way in Karate & Kick Boxing), add a line that
   // acknowledges those ongoing sports, so it doesn't read like they finished everything.
   if (kind === 'completed') {
-    const _finishedSet = new Set(_sports);
-    let ongoing = [];
-    try { ongoing = memberRenewalSports(m).filter(sp => sp && !_finishedSet.has(sp)); } catch (_) {}
+    const { ongoing, ended } = otherSportsState(m, new Set(_sports));
+    for (const x of ended) {
+      en = insBeforeSig(en, '📌 Your ' + x.sp + ' package ended on ' + fmtDate(x.end) + ' (you attended ' + x.att + ' of ' + x.total + ').');
+      ar = insBeforeSig(ar, '📌 باقة ' + sportNameAR(x.sp) + ' انتهت يوم ' + fmtDate(x.end) + ' (حضرت ' + x.att + ' من ' + x.total + ').');
+    }
     if (ongoing.length) {
-      en = insBeforeSig(en, `💪 And you're still going strong in ${joinSports(ongoing, '&')} — keep it up! See you in class 🥋`);
-      ar = insBeforeSig(ar, `💪 وما زلت مستمراً بقوة في ${joinSports(ongoing, 'و')} — واصل التألق! نراك في التمرين 🥋`);
+      en = insBeforeSig(en, `💪 And you're still going strong in ${joinSports(ongoing, '&')} — keep it up! See you in class`);
+      ar = insBeforeSig(ar, `💪 وما زلت مستمراً بقوة في ${arSports(ongoing)} — واصل التألق! نراك في التمرين`);
     }
   }
   // v6.1137 — regular package + camp(s): one extra line per camp (two regular packages stay ONE line, the sports are joined above)
   if (kind !== 'completed' && _sports.length && _subj.camps.length && !_sports.every(s => isCampSport(String(s || '').split(' · ')[0]))) {
     for (const cp of _subj.camps) {
       en = insBeforeSig(en, '🌟 It was great having you at our ' + cp + ' — thank you!');
-      ar = insBeforeSig(ar, '🌟 سعدنا بوجودك في ' + cp + ' — شكراً لك!');
+      ar = insBeforeSig(ar, '🌟 سعدنا بوجودك في ' + sportNameAR(cp) + ' — شكراً لك!');
     }
   }
   // Always send BOTH languages, Arabic first.
-  return `${ar}\n\n— — — — — — —\n\n${en}`;
+  return `${arForMember(m, ar)}\n\n— — — — — — —\n\n${en}`;
 }
 
 // ─── DUPLICATE DETECTION ─────────────────────────────────────────
@@ -6905,10 +6974,11 @@ const RECEPTION_TARGETS_DEFAULT = [{ at: 50000, bonus: 500 }, { at: 60000, bonus
 const COACH_TARGETS_DEFAULT = [{ at: 40, bonus: 500 }, { at: 50, bonus: 1000 }, { at: 60, bonus: 1500 }];
 // v6.1020 — from Nov 2026 the reception target counts NEW + RENEWAL subscribers (club-wide), like the coaches: 50 / 100 / 150 → 500 / 1,000 / 1,500. Months before keep the income tiers (settings.receptionTargetCountFrom moves the start).
 const RECEPTION_COUNT_TARGETS_DEFAULT = [{ at: 75, bonus: 250 }, { at: 125, bonus: 500 }, { at: 150, bonus: 1000 }, { at: 200, bonus: 1500 }];   // v6.1029 — 75→250 · 125→500 · 150→1,000 · 200→1,500 (was 50→250 · 100→500 · 150→1,500 · 200→2,000)
+const RECEPTION_COUNT_FROM_202612 = [{ at: 75, bonus: 250 }, { at: 100, bonus: 500 }, { at: 150, bonus: 1000 }, { at: 200, bonus: 1500 }];   // v6.1207 — owner: the second goal is 100 (was 125)
 function receptionCountFrom() { const v = state.settings && state.settings.receptionTargetCountFrom; return /^\d{4}-\d{2}$/.test(String(v || '')) ? String(v) : '2026-11'; }
 function receptionByCount(ym) { return !!ym && String(ym).slice(0, 7) >= receptionCountFrom(); }
 function receptionTargets(ym) {
-  if (receptionByCount(ym)) { const k = state.settings && state.settings.targets && state.settings.targets.receptionCount; return (Array.isArray(k) && k.length) ? k.slice().sort((a, b) => a.at - b.at) : RECEPTION_COUNT_TARGETS_DEFAULT; }
+  if (receptionByCount(ym)) { const k = state.settings && state.settings.targets && state.settings.targets.receptionCount; return (Array.isArray(k) && k.length) ? k.slice().sort((a, b) => a.at - b.at) : (String(ym).slice(0, 7) >= '2026-12' ? RECEPTION_COUNT_FROM_202612 : RECEPTION_COUNT_TARGETS_DEFAULT); }
   const c = state.settings && state.settings.targets && state.settings.targets.reception; return (Array.isArray(c) && c.length) ? c.slice().sort((a, b) => a.at - b.at) : RECEPTION_TARGETS_DEFAULT;
 }
 // v6.1029 — the reception target counts SUBSCRIBERS exactly like the Dashboard: NEW members registered in the month + RENEWALS started in the month (a package an existing member adds without renewing is not counted).
@@ -6928,7 +6998,13 @@ function receptionSubscribers(ym) {
 }
 function receptionNewRenewCount(ym) { return receptionSubscribers(ym).length; }
 function receptionMetric(ym) { return receptionByCount(ym) ? receptionNewRenewCount(ym) : receptionIncome(ym); }
-function coachTargets() { const c = state.settings && state.settings.targets && state.settings.targets.coach; return (Array.isArray(c) && c.length) ? c.slice().sort((a, b) => a.at - b.at) : COACH_TARGETS_DEFAULT; }
+// v6.1207 — from Dec 2026: 25 new/renew → 250, 35 → 500. Older months keep their tiers, so paid salaries do not move.
+const COACH_TARGETS_FROM_202612 = [{ at: 25, bonus: 250 }, { at: 35, bonus: 500 }];
+function coachTargets(ym) {
+  const nw = String(ym || currentMonth()).slice(0, 7) >= '2026-12';
+  const c = state.settings && state.settings.targets && state.settings.targets[nw ? 'coachFrom202612' : 'coach'];
+  return (Array.isArray(c) && c.length) ? c.slice().sort((a, b) => a.at - b.at) : (nw ? COACH_TARGETS_FROM_202612 : COACH_TARGETS_DEFAULT);
+}
 // The highest tier whose threshold is met, plus the next unmet tier.
 function targetTier(value, tiers) {
   let hit = null, next = null;
@@ -8669,7 +8745,7 @@ function isCompleted(m) {
     // v6.735 — the stored attendedClasses LAGS the roll-call grid (the card showed 2/2 and 1/1 while the member still read Active), so count the LIVE
     // attendance inside this package's window too, exactly like the member card does, and take the larger.
     if (s.activity !== MIXED && typeof subAttendanceWindow === 'function' && typeof liveAttendanceCount === 'function') {
-      try { const w = subAttendanceWindow(m, s); const live = liveAttendanceCount(m, s.activity, w.from, w.to).y || 0; if (live > (parseInt(attended) || 0)) attended = live; } catch (_) {}
+      try { const w = subAttendanceWindow(m, s); const live = subLiveAttendance(m, s, w).y || 0; if (live > (parseInt(attended) || 0)) attended = live; } catch (_) {}
     }
     if (attended == null || attended < total) return false;   // still has classes left → not completed
   }
@@ -8704,7 +8780,7 @@ function completedSubsForRenewal(m) {
     const total = (typeof subClassLimit === 'function') ? (parseInt(subClassLimit(sub)) || 0) : (parseInt(sub.totalClasses) || 0);
     if (!(total > 0)) continue;   // date-based membership (no class plan) → not a finished-classes case
     const win = (typeof subAttendanceWindow === 'function') ? subAttendanceWindow(m, sub) : { from: sub.start || null, to: sub.end || null };
-    const live = (typeof liveAttendanceCount === 'function') ? liveAttendanceCount(m, sport, win.from, win.to) : { y: 0, total: 0 };
+    const live = subLiveAttendance(m, sub, win);
     const attended = (live && live.total > 0) ? live.y : (parseInt(sub.attendedClasses) || 0);
     if (attended >= total) {
       const expired = !!(sub.end && sub.end < (typeof TODAY !== 'undefined' ? TODAY : ''));
@@ -8747,7 +8823,7 @@ function nearlyCompletedSubs(m) {
     if (sub.switchedAwayTo || (sub.status || '').toLowerCase() === 'completed' || (sub.end && String(sub.end).slice(0, 10) < TODAY)) continue;
     const total = parseInt(subClassLimit(sub)) || 0;
     if (!(total > 0)) continue;
-    const win = subAttendanceWindow(m, sub), live = liveAttendanceCount(m, sport, win.from, win.to);
+    const win = subAttendanceWindow(m, sub), live = subLiveAttendance(m, sub, win);
     const attended = (live && live.total > 0) ? live.y : (parseInt(sub.attendedClasses) || 0);
     const left = total - attended;
     if (attended > 0 && left >= 1 && left <= 2) out.push({ sport, sub, total, attended, left });
@@ -10647,7 +10723,7 @@ function targetBonusFor(c, monthKey) {
     if (tt.hit && n > 0 && receptionBonusEligible(c) && _pool.some(x => x.id === c.id)) r = { amount: Math.round(tt.bonus / n), kind: 'reception', value: income, bonus: tt.bonus, staff: n, byCount };
   } else if (isCoachRole(c)) {
     const cnt = coachNewRenewCount(c.id, ym);
-    const tt = targetTier(cnt, coachTargets());
+    const tt = targetTier(cnt, coachTargets(ym));
     if (tt.hit) r = { amount: tt.bonus, kind: 'coach', value: cnt, bonus: tt.bonus, staff: 0 };
   }
   if (_calcScope && _calcScope.tgt) _calcScope.tgt.set(key, r);
@@ -11923,7 +11999,7 @@ const ROUTES = {
   clubrevenue:{ label: 'Club Revenue Summary', icon: '💼', section: 'Insights', hidden: true },
   moneyflow:  { label: 'Financial Overview', icon: '💰', section: 'Insights', adminOnly: true, hidden: true },
   transactions:{ label: 'Transactions', icon: '🧾', section: 'Main' },
-  targets:    { label: 'Targets', icon: '🎯', section: 'Main', adminOnly: true },   // v6.632 — bonus targets (reception income + coach new/renew)
+  targets:    { label: 'Targets', icon: '🎯', section: 'Main', adminOnly: false },   // v6.632 — bonus targets (reception income + coach new/renew)
   missinginvoices: { label: 'Missing Invoices', icon: '🧩', section: 'Insights', adminOnly: true, hidden: true },   // folded into Invoice Integrity (still deep-linkable)
   invoicechecker: { label: 'Invoice Integrity', icon: '🔎', section: 'Insights', adminOnly: true },
   membercommission: { label: 'Member Commission', icon: '🧾', section: 'Insights', adminOnly: true, hidden: true },
@@ -11954,7 +12030,7 @@ const ROLE_ALLOWED = {
   // Coaches: their classes, attendance roll-call, trials. NOT salaries — their OWN pay
   // page ('coachsalary') is disabled per owner (v6.420), so it's removed here too (route
   // fully blocked, not just hidden from the menu) — and NOT the full members list / club financials.
-  coach: ['coachhome', 'coachperformance', 'coachsalary', 'schedule', 'attendance', 'advice', 'posts'],   // v6.941 — My Salary is back for a coach (owner request); v6.895 — Targets (bonus QAR) stay closed; v6.896 — Attendance Report and the three camp schedules are hidden too
+  coach: ['coachhome', 'targets', 'coachperformance', 'coachsalary', 'schedule', 'attendance', 'advice', 'posts'],   // v6.941 — My Salary is back for a coach (owner request); v6.895 — Targets (bonus QAR) stay closed; v6.896 — Attendance Report and the three camp schedules are hidden too
   // Students/members: their own membership + the class timetable. No other members.
   student: ['mymembership', 'myperformance', 'schedule', 'advice', 'posts'],   // v6.903 — a member no longer sees the camp schedules
   // Receptionist: pure front-desk. Can manage members, families, trials,
@@ -11978,7 +12054,7 @@ const ROLE_ALLOWED = {
     'cashcollection', 'cashinhand',
     'attention',   // v6.836 — daily check list
     'notes',   // v6.902 — Notes & Reminders are back for reception
-    // v6.1113 — 'targets' is ADMIN ONLY again (reception and coaches no longer see the bonus targets)
+    'targets',   // v6.1207 — reception sees its own target (owner request)
     // v6.895 — 'targets' removed: its income target / bonus figures reveal what the club earns
     // Owner request (v6.327): re-enable Staff roster ('coaches') + the Sports/Activities
     // screen ('sports') for reception; Invoices + Expenses were already enabled above.

@@ -449,7 +449,7 @@ function moneyStripHtml(o) {
   return parts.join('');
 }
 PAGES.targets = (main) => {
-  if (currentRole() !== 'admin') { main.innerHTML = `<div class="card"><div class="empty">${t('Admins only.', 'المسؤولون فقط.')}</div></div>`; return; }   // v6.1113 — bonus targets are for the admin only
+  if (!['admin', 'coach', 'receptionist'].includes(currentRole())) { main.innerHTML = `<div class="card"><div class="empty">${t('Staff only.', 'للموظفين فقط.')}</div></div>`; return; }   // v6.1207 — each sees his own
   const role = currentRole();
   const isCoach = role === 'coach';
   // v6.911 — every month from the club's data start (2026-06) to this month is a choice, with or without invoices in it (the list was built from data only, so a month could be missing)
@@ -473,7 +473,7 @@ PAGES.targets = (main) => {
     const cid = (typeof effectiveCoachId === 'function') ? effectiveCoachId() : null;
     const me = (state.coaches || []).find(c => String(c.id) === String(cid));
     const cnt = cid != null ? coachNewRenewCount(cid, ym) : 0;
-    const tt = targetTier(cnt, coachTargets());
+    const tt = targetTier(cnt, coachTargets(ym));
     const banner = tt.hit
       ? `<div class="card" style="border:1px solid rgba(16,185,129,.4);background:linear-gradient(135deg,rgba(16,185,129,.14),rgba(16,185,129,.03));text-align:center;padding:16px;margin-bottom:14px">
           <div style="font-size:30px">🏆</div>
@@ -481,7 +481,8 @@ PAGES.targets = (main) => {
           <div class="text-mute" style="font-size:12px;margin-top:3px">${cnt} ${t('new/renew this month', 'جديد/تجديد هذا الشهر')} · <b style="color:var(--green)">${fmt(tt.bonus)} QAR</b></div>
         </div>`
       : (tt.next ? `<div class="card" style="text-align:center;padding:14px;margin-bottom:14px"><div style="font-size:13px">🎯 ${t('You need', 'تحتاج')} <b>${tt.next.at - cnt}</b> ${t('more new/renew to earn', 'المزيد من جديد/تجديد لتحصل على')} <b style="color:var(--green)">${fmt(tt.next.bonus)} QAR</b></div></div>` : '');
-    bodyHtml = banner + `<div style="max-width:360px;margin:0 auto;cursor:pointer" onclick="coachTargetDetail('${String(cid)}', '${ym}')" title="${t('Show my transactions this month', 'عرض عملياتي هذا الشهر')}">${_targetCard('🥋', me ? me.name : t('My target', 'هدفي'), t('New / renew packages this month — tap for details', 'باقات جديدة/تجديد هذا الشهر — اضغط للتفاصيل'), cnt, coachTargets(), 'count')}</div>`;
+    const rule = coachTargets(ym).map(tr => t(`${tr.at} subscribers = ${fmt(tr.bonus)} QAR`, `${tr.at} مشترك = ${fmt(tr.bonus)} ر.ق`)).join(' · ');
+    bodyHtml = banner + `<div class="card" id="tgt-rule" style="max-width:360px;margin:0 auto 12px;text-align:center;padding:12px"><div style="font-weight:800;font-size:14px">${rule}</div><div class="text-mute" style="font-size:11px;margin-top:4px">${t('New + renewals this month. You get the highest goal you reach, added to your salary.', 'الجديد + التجديد خلال الشهر. تحصل على أعلى هدف وصلت له، ويضاف على مرتبك.')}</div></div><div style="max-width:360px;margin:0 auto">${_targetCard('🥋', me ? me.name : t('My target', 'هدفي'), t('New / renew packages this month', 'باقات جديدة/تجديد هذا الشهر'), cnt, coachTargets(ym), 'count')}</div>`;
   } else {
     // Reception income target (club cash collected this month) → tiered bonus, split equally among the
     // ACTIVE receptionists. v6.636 — the RECEPTION role sees the dial + THEIR (equal) share only; ADMIN
@@ -512,7 +513,7 @@ PAGES.targets = (main) => {
       const coaches = (state.coaches || []).filter(c => isCoachRole(c) && _coachActive(c))
         .map(c => ({ c, cnt: coachNewRenewCount(c.id, ym) }))
         .sort((a, b) => b.cnt - a.cnt);
-      const cards = coaches.map(({ c, cnt }) => `<div style="cursor:pointer" onclick="coachTargetDetail('${String(c.id)}', '${ym}')" title="${t('Show transactions for', 'عرض عمليات')} ${escapeHtml(c.name)}">${_targetCard('🥋', c.name, t('New / renew this month — tap for proof', 'جديد/تجديد هذا الشهر — اضغط للإثبات'), cnt, coachTargets(), 'count')}</div>`).join('');
+      const cards = coaches.map(({ c, cnt }) => `<div style="cursor:pointer" onclick="coachTargetDetail('${String(c.id)}', '${ym}')" title="${t('Show transactions for', 'عرض عمليات')} ${escapeHtml(c.name)}">${_targetCard('🥋', c.name, t('New / renew this month — tap for proof', 'جديد/تجديد هذا الشهر — اضغط للإثبات'), cnt, coachTargets(ym), 'count')}</div>`).join('');
       const coachesHtml = `
         <div style="margin:20px 0 8px;font-weight:800;font-size:15px">🥋 ${t('Coach Targets', 'أهداف المدربين')} <span class="text-mute" style="font-size:12px;font-weight:500">· ${coaches.length} ${t('coaches', 'مدرب')}</span></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">${cards || `<div class="text-mute">${t('No active coaches', 'لا يوجد مدربون نشطون')}</div>`}</div>`;
@@ -547,7 +548,7 @@ PAGES.targets = (main) => {
       </div>
     </div>
     ${bodyHtml}
-    <div class="text-mute" style="font-size:11px;margin-top:14px;text-align:center">${t('Coaches are notified automatically when they reach a target. ' + (receptionByCount(ym) ? 'Reception target = new members + renewals this month (the Dashboard figure).' : 'Reception income = total invoiced this month (membership + rentals + shop, incl. amounts still due).'), 'يُخطَر المدربون تلقائياً عند بلوغ الهدف. ' + (receptionByCount(ym) ? 'هدف الاستقبال = الأعضاء الجدد + التجديدات هذا الشهر (نفس رقم الداشبورد).' : 'دخل الاستقبال = إجمالي المفوتر هذا الشهر (اشتراكات + إيجارات + متجر، شاملاً المستحق).'))}</div>
+    <div class="text-mute" style="font-size:11px;margin-top:14px;text-align:center">${role !== 'admin' ? '' : t('Coaches are notified automatically when they reach a target. ' + (receptionByCount(ym) ? 'Reception target = new members + renewals this month (the Dashboard figure).' : 'Reception income = total invoiced this month (membership + rentals + shop, incl. amounts still due).'), 'يُخطَر المدربون تلقائياً عند بلوغ الهدف. ' + (receptionByCount(ym) ? 'هدف الاستقبال = الأعضاء الجدد + التجديدات هذا الشهر (نفس رقم الداشبورد).' : 'دخل الاستقبال = إجمالي المفوتر هذا الشهر (اشتراكات + إيجارات + متجر، شاملاً المستحق).'))}</div>
   `;
   const msel = $('#tgt-month');
   if (msel) msel.addEventListener('change', () => { window._targetMonth = msel.value; PAGES.targets(main); });
@@ -9927,63 +9928,63 @@ PAGES.duepayment = (main) => {
     let ar, en;
     if (lvl === 1) {
       ar = `أهلاً بكم 🌟
-شكراً لثقتكم بأكاديمية بلاك ستارز، ونتمنى أن ينال مشتراكم إعجابكم 😊
+شكراً لثقتكم بنادي بلاك ستارز الرياضي، ونتمنى أن ينال مشتراكم إعجابكم 😊
 لاحظنا أن مبلغاً بسيطاً لا يزال مفتوحاً على مشترياتكم:
 
 ${arL}
 الإجمالي المتبقي: ${fmt(total)} ر.ق
 
-يسعدنا استلامه منكم عند زيارتكم القادمة للأكاديمية (نقداً أو بطاقة أو تحويل/فوران).
+يسعدنا استلامه منكم عند زيارتكم القادمة للنادي (نقداً أو بطاقة أو تحويل/فوران).
 وإن كنتم قد سددتم بالفعل، نعتذر عن الإزعاج وشكراً لكم 🙏
-أكاديمية بلاك ستارز 🖤`;
+نادي بلاك ستارز الرياضي 🖤`;
       en = `Hello 🌟
-Thank you for choosing Black Stars Academy — we hope you are enjoying your purchase 😊
+Thank you for choosing Black Stars Sports Club — we hope you are enjoying your purchase 😊
 We noticed a small balance is still open on it:
 
 ${enL}
 Total left: ${fmt(total)} QAR
 
-We would be glad to receive it on your next visit to the academy (cash, card or bank transfer / Fawran).
+We would be glad to receive it on your next visit to the club (cash, card or bank transfer / Fawran).
 If you have already paid, please excuse the reminder and thank you 🙏
-Black Stars Academy 🖤`;
+Black Stars Sports Club 🖤`;
     } else if (lvl === 2) {
       ar = `أهلاً بكم 👋
-تذكير لطيف من أكاديمية بلاك ستارز — ربما سها عن البال 😊
+تذكير لطيف من نادي بلاك ستارز الرياضي — ربما سها عن البال 😊
 
 ${arL}
 الإجمالي المتبقي: ${fmt(total)} ر.ق
 
 يمكنكم السداد عند أقرب زيارة، أو الرد على هذه الرسالة لنرتّب لكم الطريقة الأنسب.
 إن كنتم قد سددتم، فشكراً لكم ونعتذر عن الإزعاج 🙏
-أكاديمية بلاك ستارز 🖤`;
+نادي بلاك ستارز الرياضي 🖤`;
       en = `Hello 👋
-A friendly reminder from Black Stars Academy — it may simply have slipped your mind 😊
+A friendly reminder from Black Stars Sports Club — it may simply have slipped your mind 😊
 
 ${enL}
 Total left: ${fmt(total)} QAR
 
 You can settle it on your next visit, or just reply to this message and we will arrange whatever is easiest for you.
 If you have already paid, thank you and sorry for the bother 🙏
-Black Stars Academy 🖤`;
+Black Stars Sports Club 🖤`;
     } else {
       ar = `أهلاً بكم، نعتذر عن تكرار التذكير 🙏
-نود فقط إقفال حساب مشترياتكم مع أكاديمية بلاك ستارز:
+نود فقط إقفال حساب مشترياتكم مع نادي بلاك ستارز الرياضي:
 
 ${arL}
 الإجمالي المتبقي: ${fmt(total)} ر.ق
 
 إن كان هناك أي ظرف أو استفسار، يسعدنا أن نساعدكم — فقط أخبرونا بالرد على هذه الرسالة لنرتّب السداد بما يناسبكم.
 شكراً لتفهّمكم ودعمكم 🖤
-أكاديمية بلاك ستارز`;
+نادي بلاك ستارز الرياضي`;
       en = `Hello — sorry for the repeat reminder 🙏
-We would just like to close your purchase account with Black Stars Academy:
+We would just like to close your purchase account with Black Stars Sports Club:
 
 ${enL}
 Total left: ${fmt(total)} QAR
 
 If anything is in the way, or you have a question, we are happy to help — simply reply to this message and we will arrange the payment in a way that suits you.
 Thank you for your understanding and support 🖤
-Black Stars Academy`;
+Black Stars Sports Club`;
     }
     return ar + '\n\n———\n\n' + en;
   };
@@ -10028,65 +10029,67 @@ Black Stars Academy`;
     const childAr = multi ? '\u0623\u0637\u0641\u0627\u0644\u0643\u0645' : '\u0637\u0641\u0644\u0643\u0645';
     const childEn = multi ? 'children' : 'child';
     const feesAr = multi ? '\u0623\u0642\u0633\u0627\u0637 \u0645\u0633\u062a\u062d\u0642\u0629' : '\u0642\u0633\u0637 \u0645\u0633\u062a\u062d\u0642';
+    const adult = !multi && kids[0].k.birthdate && memberAge(kids[0].k.birthdate) >= 18;
+    const progAr = adult ? '\u0628\u0628\u0631\u0646\u0627\u0645\u062c\u0643\u0645' : '\u0628\u0628\u0631\u0646\u0627\u0645\u062c ' + childAr;
 
     let ar, en;
     if (lvl === 1) {
       // Level 1 — gentle, warm.
       ar = `\ud83c\udf1f \u0648\u0644\u064a \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u0643\u0631\u064a\u0645\u060c
 \u0646\u062a\u0645\u0646\u0649 \u0623\u0646 \u062a\u0643\u0648\u0646\u0648\u0627 \u0628\u062e\u064a\u0631.
-\u0646\u0648\u062f \u062a\u0630\u0643\u064a\u0631\u0643\u0645 \u0628\u0644\u0637\u0641 \u0645\u0646 \u0623\u0643\u0627\u062f\u064a\u0645\u064a\u0629 \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0628\u0648\u062c\u0648\u062f ${feesAr} \u062e\u0627\u0635\u0629 \u0628\u0628\u0631\u0646\u0627\u0645\u062c ${childAr}:
+\u0646\u0648\u062f \u062a\u0630\u0643\u064a\u0631\u0643\u0645 \u0628\u0644\u0637\u0641 \u0645\u0646 \u0646\u0627\u062f\u064a \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0627\u0644\u0631\u064a\u0627\u0636\u064a \u0628\u0648\u062c\u0648\u062f ${feesAr} ${multi ? '\u062e\u0627\u0635\u0629' : '\u062e\u0627\u0635'} ${progAr}:
 
 ${arList}
 \u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u0645\u0633\u062a\u062d\u0642: ${fmt(total)} \u0631.\u0642
 
 \u0646\u0631\u062c\u0648 \u0627\u0644\u062a\u0643\u0631\u0645 \u0628\u0625\u062a\u0645\u0627\u0645 \u0639\u0645\u0644\u064a\u0629 \u0627\u0644\u062f\u0641\u0639 \u0641\u064a \u0623\u0642\u0631\u0628 \u0648\u0642\u062a \u0645\u0645\u0643\u0646 \u0644\u0636\u0645\u0627\u0646 \u0627\u0633\u062a\u0645\u0631\u0627\u0631 ${childAr} \u0641\u064a \u0627\u0644\u062a\u062f\u0631\u064a\u0628 \u0648\u0627\u0644\u0623\u0646\u0634\u0637\u0629.
 \u0641\u064a \u062d\u0627\u0644 \u062a\u0645 \u0627\u0644\u062f\u0641\u0639 \u0645\u0633\u0628\u0642\u064b\u0627\u060c \u064a\u0631\u062c\u0649 \u062a\u062c\u0627\u0647\u0644 \u0647\u0630\u0647 \u0627\u0644\u0631\u0633\u0627\u0644\u0629.
-\u0634\u0643\u0631\u064b\u0627 \u0644\u062a\u0639\u0627\u0648\u0646\u0643\u0645 \u0648\u062b\u0642\u062a\u0643\u0645 \u0627\u0644\u0645\u0633\u062a\u0645\u0631\u0629 \u0628\u0623\u0643\u0627\u062f\u064a\u0645\u064a\u0629 \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632. \ud83c\udf1f
+\u0634\u0643\u0631\u064b\u0627 \u0644\u062a\u0639\u0627\u0648\u0646\u0643\u0645 \u0648\u062b\u0642\u062a\u0643\u0645 \u0627\u0644\u0645\u0633\u062a\u0645\u0631\u0629 \u0628\u0646\u0627\u062f\u064a \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0627\u0644\u0631\u064a\u0627\u0636\u064a. \ud83c\udf1f
 \u0645\u0639 \u062e\u0627\u0644\u0635 \u0627\u0644\u062a\u062d\u064a\u0629\u060c
-\u0623\u0643\u0627\u062f\u064a\u0645\u064a\u0629 \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632`;
+\u0646\u0627\u062f\u064a \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0627\u0644\u0631\u064a\u0627\u0636\u064a`;
       en = `\ud83c\udf1f Dear Parent,
 We hope you are well.
-This is a gentle reminder from Black Stars Academy of ${multi ? "outstanding fees for your children\u2019s" : "an outstanding fee for your child\u2019s"} program:
+This is a gentle reminder from Black Stars Sports Club of ${multi ? "outstanding fees for your children\u2019s" : "an outstanding fee for your child\u2019s"} program:
 
 ${enList}
 Total due: ${fmt(total)} QAR
 
 Kindly complete the payment at your earliest convenience so your ${childEn} can continue training and activities.
 If you have already paid, please disregard this message.
-Thank you for your cooperation and continued trust in Black Stars Academy. \ud83c\udf1f
+Thank you for your cooperation and continued trust in Black Stars Sports Club. \ud83c\udf1f
 Warm regards,
-Black Stars Academy`;
+Black Stars Sports Club`;
     } else if (lvl === 2) {
       // Level 2 — firmer, more direct (a second reminder).
       ar = `\ud83d\udd14 \u0648\u0644\u064a \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u0643\u0631\u064a\u0645\u060c
-\u0647\u0630\u0627 \u062a\u0630\u0643\u064a\u0631 \u062b\u0627\u0646\u064d \u0645\u0646 \u0623\u0643\u0627\u062f\u064a\u0645\u064a\u0629 \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0628\u0634\u0623\u0646 ${feesAr} \u0645\u062a\u0623\u062e\u0631\u0629 \u062e\u0627\u0635\u0629 \u0628\u0628\u0631\u0646\u0627\u0645\u062c ${childAr}:
+\u0647\u0630\u0627 \u062a\u0630\u0643\u064a\u0631 \u062b\u0627\u0646\u064d \u0645\u0646 \u0646\u0627\u062f\u064a \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0627\u0644\u0631\u064a\u0627\u0636\u064a \u0628\u0634\u0623\u0646 ${feesAr} ${multi ? '\u0645\u062a\u0623\u062e\u0631\u0629 \u062e\u0627\u0635\u0629' : '\u0645\u062a\u0623\u062e\u0631 \u062e\u0627\u0635'} ${progAr}:
 
 ${arList}
 \u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u0645\u0633\u062a\u062d\u0642: ${fmt(total)} \u0631.\u0642
 
 \u0646\u0631\u062c\u0648 \u0633\u062f\u0627\u062f \u0627\u0644\u0645\u0628\u0644\u063a \u062e\u0644\u0627\u0644 \u0623\u0642\u0631\u0628 \u0648\u0642\u062a\u060c \u062d\u064a\u062b \u0623\u0635\u0628\u062d \u0627\u0644\u0642\u0633\u0637 \u0645\u062a\u0623\u062e\u0631\u064b\u0627. \u0646\u0642\u062f\u0651\u0631 \u062a\u0639\u0627\u0648\u0646\u0643\u0645 \u0627\u0644\u0633\u0631\u064a\u0639 \u0644\u0636\u0645\u0627\u0646 \u0627\u0633\u062a\u0645\u0631\u0627\u0631 ${childAr} \u062f\u0648\u0646 \u0627\u0646\u0642\u0637\u0627\u0639.
 \u0641\u064a \u062d\u0627\u0644 \u062a\u0645 \u0627\u0644\u062f\u0641\u0639\u060c \u064a\u0631\u062c\u0649 \u062a\u062c\u0627\u0647\u0644 \u0627\u0644\u0631\u0633\u0627\u0644\u0629 \u0645\u0639 \u0627\u0644\u0634\u0643\u0631.
-\u0623\u0643\u0627\u062f\u064a\u0645\u064a\u0629 \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632`;
+\u0646\u0627\u062f\u064a \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0627\u0644\u0631\u064a\u0627\u0636\u064a`;
       en = `\ud83d\udd14 Dear Parent,
-This is a second reminder from Black Stars Academy regarding an overdue ${multi ? 'set of fees' : 'fee'} for your ${childEn}\u2019s program:
+This is a second reminder from Black Stars Sports Club regarding an overdue ${multi ? 'set of fees' : 'fee'} for your ${childEn}\u2019s program:
 
 ${enList}
 Total due: ${fmt(total)} QAR
 
 The payment is now overdue \u2014 we kindly ask you to settle it as soon as possible so your ${childEn} can continue without interruption.
 If you have already paid, please disregard this message with our thanks.
-Black Stars Academy`;
+Black Stars Sports Club`;
     } else {
       // Level 3 — final notice, urgent tone (still respectful).
       ar = `\u26a0\ufe0f \u0625\u0634\u0639\u0627\u0631 \u0623\u062e\u064a\u0631 \u2014 \u0648\u0644\u064a \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u0643\u0631\u064a\u0645\u060c
-\u0646\u0648\u062f \u0625\u0639\u0644\u0627\u0645\u0643\u0645 \u0628\u0623\u0646 ${feesAr} \u0627\u0644\u062a\u0627\u0644\u064a\u0629 \u0644\u0627 \u062a\u0632\u0627\u0644 \u063a\u064a\u0631 \u0645\u0633\u062f\u062f\u0629 \u0631\u063a\u0645 \u0627\u0644\u062a\u0630\u0643\u064a\u0631\u0627\u062a \u0627\u0644\u0633\u0627\u0628\u0642\u0629:
+\u0646\u0648\u062f \u0625\u0639\u0644\u0627\u0645\u0643\u0645 \u0628\u0623\u0646 ${multi ? '\u0627\u0644\u0623\u0642\u0633\u0627\u0637 \u0627\u0644\u062a\u0627\u0644\u064a\u0629 \u0644\u0627 \u062a\u0632\u0627\u0644 \u063a\u064a\u0631 \u0645\u0633\u062f\u062f\u0629' : '\u0627\u0644\u0642\u0633\u0637 \u0627\u0644\u062a\u0627\u0644\u064a \u0644\u0627 \u064a\u0632\u0627\u0644 \u063a\u064a\u0631 \u0645\u0633\u062f\u062f'} \u0631\u063a\u0645 \u0627\u0644\u062a\u0630\u0643\u064a\u0631\u0627\u062a \u0627\u0644\u0633\u0627\u0628\u0642\u0629:
 
 ${arList}
 \u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a \u0627\u0644\u0645\u0633\u062a\u062d\u0642: ${fmt(total)} \u0631.\u0642
 
 \u0646\u0631\u062c\u0648 \u0633\u062f\u0627\u062f \u0627\u0644\u0645\u0628\u0644\u063a \u0641\u0648\u0631\u064b\u0627 \u0644\u062a\u062c\u0646\u0651\u0628 \u0625\u064a\u0642\u0627\u0641 \u0645\u0634\u0627\u0631\u0643\u0629 ${childAr} \u0641\u064a \u0627\u0644\u062a\u062f\u0631\u064a\u0628 \u0648\u0627\u0644\u0623\u0646\u0634\u0637\u0629. \u0644\u0644\u062a\u0648\u0627\u0635\u0644 \u0623\u0648 \u062a\u0631\u062a\u064a\u0628 \u0627\u0644\u062f\u0641\u0639 \u064a\u0631\u062c\u0649 \u0627\u0644\u0631\u062f \u0639\u0644\u0649 \u0647\u0630\u0647 \u0627\u0644\u0631\u0633\u0627\u0644\u0629.
 \u0634\u0643\u0631\u064b\u0627 \u0644\u062a\u0641\u0647\u0651\u0645\u0643\u0645.
-\u0623\u0643\u0627\u062f\u064a\u0645\u064a\u0629 \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632`;
+\u0646\u0627\u062f\u064a \u0628\u0644\u0627\u0643 \u0633\u062a\u0627\u0631\u0632 \u0627\u0644\u0631\u064a\u0627\u0636\u064a`;
       en = `\u26a0\ufe0f Final Notice \u2014 Dear Parent,
 Despite our previous reminders, the following ${multi ? 'fees remain' : 'fee remains'} unpaid:
 
@@ -10095,9 +10098,14 @@ Total due: ${fmt(total)} QAR
 
 We kindly ask you to settle the amount immediately to avoid pausing your ${childEn}\u2019s participation in training and activities. Please reply to this message to arrange payment or discuss the matter.
 Thank you for your understanding.
-Black Stars Academy`;
+Black Stars Sports Club`;
     }
 
+    if (adult) {
+      const k = kids[0].k;
+      ar = ar.split('\u0648\u0644\u064a \u0627\u0644\u0623\u0645\u0631 \u0627\u0644\u0643\u0631\u064a\u0645').join(k.nameArabic || k.name).split('\u0627\u0633\u062a\u0645\u0631\u0627\u0631 ' + childAr).join('\u0627\u0633\u062a\u0645\u0631\u0627\u0631\u0643\u0645').split('\u0645\u0634\u0627\u0631\u0643\u0629 ' + childAr).join('\u0645\u0634\u0627\u0631\u0643\u062a\u0643\u0645');
+      en = en.split('Dear Parent').join('Dear ' + k.name).split('your child\u2019s').join('your').split('your child ').join('you ');
+    }
     return ar + '\n\n\u2014\u2014\u2014\n\n' + en;
   };
 
@@ -10123,14 +10131,14 @@ Black Stars Academy`;
     const enItem = `• ${cat}: ${fmt(r.total)} QAR${inv.ref ? ' (invoice ' + inv.ref + (inv.date ? ' — ' + fmtDate(inv.date) : '') + ')' : ''}`;
     let ar, en;
     if (lvl === 1) {
-      ar = `🌟 عزيزنا ${nm}،\nنتمنى أن تكونوا بخير. نود تذكيركم بلطف من أكاديمية بلاك ستارز بوجود مبلغ مستحق:\n\n${arItem}\n\nنرجو التكرم بالسداد في أقرب وقت ممكن.\nفي حال تم الدفع مسبقًا يرجى تجاهل هذه الرسالة.\nشكرًا لتعاونكم 🌟\nأكاديمية بلاك ستارز`;
-      en = `🌟 Dear ${nm},\nWe hope you are well. This is a gentle reminder from Black Stars Academy of an outstanding amount:\n\n${enItem}\n\nKindly settle it at your earliest convenience.\nIf you have already paid, please disregard this message.\nThank you for your cooperation 🌟\nBlack Stars Academy`;
+      ar = `🌟 عزيزنا ${nm}،\nنتمنى أن تكونوا بخير. نود تذكيركم بلطف من نادي بلاك ستارز الرياضي بوجود مبلغ مستحق:\n\n${arItem}\n\nنرجو التكرم بالسداد في أقرب وقت ممكن.\nفي حال تم الدفع مسبقًا يرجى تجاهل هذه الرسالة.\nشكرًا لتعاونكم 🌟\nنادي بلاك ستارز الرياضي`;
+      en = `🌟 Dear ${nm},\nWe hope you are well. This is a gentle reminder from Black Stars Sports Club of an outstanding amount:\n\n${enItem}\n\nKindly settle it at your earliest convenience.\nIf you have already paid, please disregard this message.\nThank you for your cooperation 🌟\nBlack Stars Sports Club`;
     } else if (lvl === 2) {
-      ar = `🔔 عزيزنا ${nm}،\nهذا تذكير ثانٍ من أكاديمية بلاك ستارز بشأن مبلغ متأخر:\n\n${arItem}\n\nنرجو سداد المبلغ في أقرب وقت. في حال تم الدفع يرجى تجاهل الرسالة مع الشكر.\nأكاديمية بلاك ستارز`;
-      en = `🔔 Dear ${nm},\nThis is a second reminder from Black Stars Academy about an overdue amount:\n\n${enItem}\n\nPlease settle it as soon as possible. If you have already paid, please disregard this message with our thanks.\nBlack Stars Academy`;
+      ar = `🔔 عزيزنا ${nm}،\nهذا تذكير ثانٍ من نادي بلاك ستارز الرياضي بشأن مبلغ متأخر:\n\n${arItem}\n\nنرجو سداد المبلغ في أقرب وقت. في حال تم الدفع يرجى تجاهل الرسالة مع الشكر.\nنادي بلاك ستارز الرياضي`;
+      en = `🔔 Dear ${nm},\nThis is a second reminder from Black Stars Sports Club about an overdue amount:\n\n${enItem}\n\nPlease settle it as soon as possible. If you have already paid, please disregard this message with our thanks.\nBlack Stars Sports Club`;
     } else {
-      ar = `⚠️ إشعار أخير — عزيزنا ${nm}،\nرغم التذكيرات السابقة لا يزال المبلغ التالي غير مسدد:\n\n${arItem}\n\nنرجو السداد فورًا أو التواصل معنا بالرد على هذه الرسالة لترتيب الدفع.\nشكرًا لتفهمكم.\nأكاديمية بلاك ستارز`;
-      en = `⚠️ Final Notice — Dear ${nm},\nDespite our previous reminders, the following amount remains unpaid:\n\n${enItem}\n\nPlease settle it immediately, or reply to this message to arrange payment.\nThank you for your understanding.\nBlack Stars Academy`;
+      ar = `⚠️ إشعار أخير — عزيزنا ${nm}،\nرغم التذكيرات السابقة لا يزال المبلغ التالي غير مسدد:\n\n${arItem}\n\nنرجو السداد فورًا أو التواصل معنا بالرد على هذه الرسالة لترتيب الدفع.\nشكرًا لتفهمكم.\nنادي بلاك ستارز الرياضي`;
+      en = `⚠️ Final Notice — Dear ${nm},\nDespite our previous reminders, the following amount remains unpaid:\n\n${enItem}\n\nPlease settle it immediately, or reply to this message to arrange payment.\nThank you for your understanding.\nBlack Stars Sports Club`;
     }
     return ar + '\n\n———\n\n' + en;
   };
@@ -10278,7 +10286,7 @@ PAGES.reminders = (main) => {
     const sports = [m.sport, ...(m.enrollments || []).map(e => e.sport)].filter(Boolean);
     const sport = [...new Set(sports)].filter(s => !isCampSport(s))[0] || sports[0] || '';
     const exp = m.expiryDate ? fmtDate(m.expiryDate) : '';
-    const msg = `مرحباً، نودّ تذكيركم بأن اشتراك ${m.nameArabic || m.name}${sport ? ' في ' + sport : ''} ${memberStatus(m) === 'Expired' ? 'قد انتهى' : 'سينتهي بتاريخ ' + exp}. نسعد بتجديده في نادي بلاك ستارز 🖤⭐\n\nHello! A friendly reminder that ${m.name}'s ${sport ? sport + ' ' : ''}membership ${memberStatus(m) === 'Expired' ? 'has expired' : 'expires on ' + exp}. We'd love to renew it at Black Stars Sports Club.`;
+    const msg = `مرحباً، نودّ تذكيركم بأن اشتراك ${m.nameArabic || m.name}${sport ? ' في ' + sportNameAR(sport) : ''} ${memberStatus(m) === 'Expired' ? 'قد انتهى' : 'سينتهي بتاريخ ' + exp}. نسعد بتجديده في نادي بلاك ستارز 🖤⭐\n\nHello! A friendly reminder that ${m.name}'s ${sport ? sport + ' ' : ''}membership ${memberStatus(m) === 'Expired' ? 'has expired' : 'expires on ' + exp}. We'd love to see you renew at Black Stars Sports Club.`;
     return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -10339,11 +10347,12 @@ PAGES.reminders = (main) => {
 // Friendly Summer-Camp renewal message (bilingual, Arabic first). Warmer than the
 // standard renewal reminder — "we'll miss {name}, hope they renew for more fun".
 function campRenewalMessage(m) {
+  const camp = memberCampName(m), campAr = sportNameAR(camp), f = isFemaleMember(m);
   const nameEn = m.name || '';
   const nameAr = m.nameArabic || m.name || '';
   const expiry = m.expiryDate ? fmtDate(m.expiryDate) : '';
-  const ar = `مرحباً 👋\n\nنود تذكيركم بأن اشتراك ${nameAr} في المعسكر الصيفي بنادي بلاك ستارز سينتهي قريباً${expiry ? ` (بتاريخ ${expiry})` : ''}.\n\nسنفتقد ${nameAr} كثيراً في المعسكر! 🌟 نتمنّى تجديد الاشتراك للاستمتاع بالمزيد من الأنشطة والمرح مع أصدقائه.\n\nيسعدنا استقباله من جديد 💚\nنادي بلاك ستارز الرياضي`;
-  const en = `Hello 👋\n\nA friendly reminder that ${nameEn}'s Summer Camp membership at Black Stars Sports Club is ending soon${expiry ? ` (on ${expiry})` : ''}.\n\nWe'll really miss ${nameEn} at camp! 🌟 We'd love for them to renew and enjoy even more activities and fun with their friends.\n\nHope to see them again soon 💚\nBlack Stars Sports Club`;
+  const ar = `مرحباً 👋\n\nنود تذكيركم بأن اشتراك ${nameAr} في ${campAr} بنادي بلاك ستارز سينتهي قريباً${expiry ? ` (بتاريخ ${expiry})` : ''}.\n\nسنفتقد ${nameAr} كثيراً في المعسكر! 🌟 نتمنّى تجديد الاشتراك للاستمتاع بالمزيد من الأنشطة والمرح مع ${f ? 'أصدقائها' : 'أصدقائه'}.\n\nيسعدنا ${f ? 'استقبالها' : 'استقباله'} من جديد 💚\nنادي بلاك ستارز الرياضي`;
+  const en = `Hello 👋\n\nA friendly reminder that ${nameEn}'s ${camp} membership at Black Stars Sports Club is ending soon${expiry ? ` (on ${expiry})` : ''}.\n\nWe'll really miss ${nameEn} at camp! 🌟 We'd love for them to renew and enjoy even more activities and fun with their friends.\n\nHope to see them again soon 💚\nBlack Stars Sports Club`;
   return `${ar}\n\n— — — — — — —\n\n${en}`;
 }
 function campRenewalWaLink(m) {
@@ -10352,10 +10361,11 @@ function campRenewalWaLink(m) {
 // "Last day — renew tomorrow to complete the journey" message, for a camp member whose
 // subscription ends TODAY. Warmer + more urgent than the generic "ending soon" note. (v6.350)
 function campEndsTodayMessage(m) {
+  const camp = memberCampName(m), campAr = sportNameAR(camp), f = isFemaleMember(m);
   const nameEn = m.name || '';
   const nameAr = m.nameArabic || m.name || '';
-  const ar = `مرحباً 👋\n\nاليوم هو آخر يوم لـ ${nameAr} في المعسكر الصيفي بنادي بلاك ستارز — ينتهي الاشتراك اليوم! 🌟\n\nنتمنّى أن يكمل ${nameAr} المسيرة معنا — يسعدنا تجديد الاشتراك غداً حتى لا يفوته يوم من المرح ومن أصدقائه. 💚\n\nنراكم غداً! 🎯\nنادي بلاك ستارز الرياضي`;
-  const en = `Hello 👋\n\nToday is ${nameEn}'s last day of Summer Camp at Black Stars Sports Club — the subscription ends today! 🌟\n\nWe'd love for ${nameEn} to complete the journey with us — you're very welcome to renew tomorrow so they don't miss a single day of the fun and their friends. 💚\n\nSee you tomorrow! 🎯\nBlack Stars Sports Club`;
+  const ar = `مرحباً 👋\n\nينتهي اليوم اشتراك ${nameAr} في ${campAr} بنادي بلاك ستارز! 🌟\n\nنتمنّى أن ${f ? 'تكمل' : 'يكمل'} ${nameAr} المسيرة معنا — يسعدنا تجديد الاشتراك غداً حتى لا ${f ? 'يفوتها' : 'يفوته'} يوم من المرح مع ${f ? 'أصدقائها' : 'أصدقائه'}. 💚\n\nنراكم غداً! 🎯\nنادي بلاك ستارز الرياضي`;
+  const en = `Hello 👋\n\nToday is ${nameEn}'s last day of ${camp} at Black Stars Sports Club — the subscription ends today! 🌟\n\nWe'd love for ${nameEn} to complete the journey with us — you're very welcome to renew tomorrow so they don't miss a single day of fun with their friends. 💚\n\nSee you tomorrow! 🎯\nBlack Stars Sports Club`;
   return `${ar}\n\n— — — — — — —\n\n${en}`;
 }
 function campEndsTodayWaLink(m) {
@@ -20308,7 +20318,7 @@ function renewalWaText(m, inv) {
   const arL = [], enL = [];
   for (const li of items) {
     const s = subFor(li), cls = li.classes || (s && s.totalClasses) || '';
-    arL.push('• ' + li.sport + (coachOf(li) ? ' — مع الكابتن ' + coachOf(li) : '') + (s && s.start ? '\n   🗓️ يبدأ: ' + fD(s.start) : '') + (s && s.end ? '\n   ⏳ ساري حتى: ' + fD(s.end) : '') + (cls ? '\n   🎟️ عدد الحصص: ' + cls : '') + '\n   💰 ' + fmt(li.price) + ' ريال');
+    arL.push('• ' + sportNameAR(li.sport) + (coachOf(li) ? ' — مع الكابتن ' + coachOf(li) : '') + (s && s.start ? '\n   🗓️ يبدأ: ' + fD(s.start) : '') + (s && s.end ? '\n   ⏳ ساري حتى: ' + fD(s.end) : '') + (cls ? '\n   🎟️ عدد الحصص: ' + cls : '') + '\n   💰 ' + fmt(li.price) + ' ريال');
     enL.push('• ' + li.sport + (coachOf(li) ? ' — with Coach ' + coachOf(li) : '') + (s && s.start ? '\n   🗓️ Starts: ' + fD(s.start) : '') + (s && s.end ? '\n   ⏳ Valid until: ' + fD(s.end) : '') + (cls ? '\n   🎟️ Sessions: ' + cls : '') + '\n   💰 ' + fmt(li.price) + ' QAR');
   }
   const total = invoiceTotal(inv), paid = invoicePaid(inv), bal = invoiceBalance(inv);
@@ -20330,8 +20340,10 @@ function renewDueWaText(m, sport, lastEnd) {
   const en0 = (m.enrollments || []).find(e => e && e.sport === sport), price = en0 && Number(en0.price) > 0 ? Number(en0.price) : 0;
   const owed = (typeof memberOutstanding === 'function') ? memberOutstanding(m.id) : 0;
   const ar = 'مرحباً ' + nameAr + ' 🖤\n\nشكراً لحضورك اليوم في نادي بلاك ستارز الرياضي 🙏\nنود تذكيرك بأن باقتك في ' + sportNameAR(sport) + (lastEnd ? ' انتهت بتاريخ ' + fmtDate(lastEnd) : ' انتهت') + '، وأصبح تجديد الاشتراك مستحقاً الآن' + (price ? ' (' + fmt(price) + ' ريال)' : '') + '.' + (owed > 0.5 ? '\nيوجد أيضاً مبلغ مستحق عليك: ' + fmt(owed) + ' ريال.' : '') + '\n\nيسعدنا تجديدك عند الاستقبال لتواصل معنا بدون انقطاع 💚';
+  // female wording
+  const arTxt = arForMember(m, ar);
   const en = 'Hello ' + nameEn + ' 🖤\n\nThank you for attending ' + sport + ' today at Black Stars Sports Club 🙏\nA friendly reminder: your package' + (lastEnd ? ' ended on ' + fmtDate(lastEnd) : ' has ended') + ', so your renewal is due now' + (price ? ' (' + fmt(price) + ' QAR)' : '') + '.' + (owed > 0.5 ? '\nYou also have a balance due of ' + fmt(owed) + ' QAR.' : '') + '\n\nWe would love to see you renew at the reception so you can continue without a break 💚';
-  return ar + '\n\n———\n\n' + en;
+  return arTxt + '\n\n———\n\n' + en;
 }
 window.sendRenewDueWhatsApp = function (memberId, sport, lastEnd) {
   if (!['admin', 'receptionist'].includes(currentRole())) { toast(t('Admins or receptionists only', 'للمسؤولين أو موظفي الاستقبال فقط'), 'error'); return; }
@@ -20471,6 +20483,11 @@ function monthRecBag(ym) {
   const dep = ownerCash().deposits.filter(d => depositMonth(d) === ym).reduce((a, d) => a + (Number(d.amount) || 0), 0);
   return Math.round((col - dep) * 100) / 100;
 }
+// v6.1211 — live "stays with me" under the deposit amount, so a part deposit is easy to see
+window._odLeft = function (have) {
+  const el = document.getElementById('od-left'), a = parseFloat((document.getElementById('od-amt') || {}).value) || 0;
+  if (el) el.textContent = t('Stays with me', 'يبقى معايا') + ': ' + fmtMoney(Math.round((have - a) * 100) / 100);
+};
 window.openOwnerDepositModal = function (id) {
   if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
   const ex = id ? ((state.settings && state.settings.ownerBankDeposits) || []).find(x => x.id === id) : null;
@@ -20482,7 +20499,7 @@ window.openOwnerDepositModal = function (id) {
     title: ex ? '✏️ ' + t('Edit bank deposit', 'تعديل إيداع البنك') : '🏦 ' + t('Deposit to bank', 'إيداع في البنك'),
     body: `<div style="margin-bottom:12px;font-size:13px">💼 ${t('Cash with me', 'الكاش اللي معايا')} · ${fmtMonth(forYm)}: <b>${fmtMoney(have)}</b></div>
       <div class="form-row">
-        <div class="field"><label>${t('Amount (QAR)', 'المبلغ (ر.ق)')}</label><input id="od-amt" type="number" min="0" step="0.01" value="${ex ? ex.amount : (have > 0 ? have : '')}" /></div>
+        <div class="field"><label>${t('Amount (QAR) — all or part', 'المبلغ (ر.ق) — الكل أو جزء منه')}</label><input id="od-amt" type="number" min="0" step="0.01" value="${ex ? ex.amount : (have > 0 ? have : '')}" oninput="_odLeft(${have})" /><div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="btn ghost sm" onclick="document.getElementById('od-amt').value=${have};_odLeft(${have})">${t('All', 'الكل')}</button><button type="button" class="btn ghost sm" onclick="document.getElementById('od-amt').value=Math.round(${have}/2*100)/100;_odLeft(${have})">${t('Half', 'النصف')}</button><span id="od-left" class="text-mute" style="font-size:12px"></span></div></div>
         <div class="field"><label>${t('Date', 'التاريخ')}</label><input id="od-date" type="date" value="${ex ? ex.date : TODAY}" max="${TODAY}" /></div>
       </div>
       <div class="form-row">
@@ -20508,6 +20525,7 @@ window.openOwnerDepositModal = function (id) {
       } },
     ],
   });
+  setTimeout(() => { try { _odLeft(have); const a = document.getElementById('od-amt'); if (a && !ex) a.select(); } catch (_) {} }, 0);
 };
 window.deleteOwnerDeposit = function (id) {
   if (currentRole() !== 'admin') { toast(t('Admins only', 'للمسؤولين فقط'), 'error'); return; }
@@ -33070,20 +33088,21 @@ PAGES.completed = (main) => {
     let digits = String(m.phone).replace(/\D/g, '');
     if (digits.startsWith('00')) digits = digits.slice(2);
     if (digits.length === 8) digits = '974' + digits;
+    shown = recentlyFinished(shown);
     const sports = shown.map(d => d.sport);
-    const sp = sports.join('، '), spEn = sports.join(', ');
+    const sp = arSports(sports), spEn = sports.join(', ');
     const done = shown.reduce((s, d) => s + (Number(d.attended) || 0), 0);
     const coach = [...new Set(shown.map(coachNameOf).filter(Boolean))][0] || '';
     const nameAr = m.nameArabic || m.name;
     const ar = `مبروك ${nameAr}! 🎉🖤⭐\n`
-      + `أكملت جميع حصص ${sp} في نادي بلاك ستارز${done ? ` (${done} حصة كاملة)` : ''} — إنجاز رائع ونفتخر بك! 👏\n`
+      + `أكملت جميع حصص ${sp} في نادي بلاك ستارز${done ? ` (${arClasses(done)})` : ''} — إنجاز رائع ونفتخر بك! 👏\n`
       + `التزامك وتطوّرك كانا واضحين${coach ? ` وكابتن ${coach} فخور بك` : ''} 💪\n`
       + `لا تتوقف الآن — جدّد اشتراكك وواصل التقدّم إلى المستوى التالي. مكانك محفوظ وبانتظارك! 🏆`;
     const en = `Congratulations ${m.name}! 🎉\n`
       + `You completed all your ${spEn} classes at Black Stars${done ? ` — ${done} ${done === 1 ? 'session' : 'sessions'}, start to finish` : ''}. That is real dedication and we're proud of you! 👏\n`
       + `You've built great momentum${coach ? `, and Coach ${coach} is proud of your progress` : ''} 💪\n`
       + `Don't stop now — renew and keep climbing to the next level. Your spot is waiting for you! 🏆🖤⭐`;
-    const msg = ar + '\n\n' + en;
+    const msg = arForMember(m, ar) + '\n\n' + en;
     return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -33243,7 +33262,7 @@ PAGES.unrenewed = (main) => {
     <div class="text-mute" style="font-size:11px;margin-top:8px">${t('Renewing creates a new package for that sport only — same coach, classes, validity and price — starting on the first extra class, recorded as DUE (nothing is marked paid).', 'التجديد ينشئ باقة جديدة لهذه الرياضة فقط — نفس المدرب والحصص والمدة والسعر — تبدأ من أول حصة زائدة، وتُسجَّل مستحقة (لا شيء يُعتبر مدفوعاً).')}</div></div>`;
 };
 window._expWaHref = function (a) {   // v6.1114 — builds the bilingual WhatsApp reminder link for ONE member when the button is pressed
-  try { const m = (state.members || []).find(x => x && String(x.id) === String(a.dataset.wid)); if (!m) return; a.href = 'https://wa.me/' + a.dataset.wp + '?text=' + encodeURIComponent(buildReminderMessage(m, a.dataset.wk, +a.dataset.wd)); } catch (_) {}
+  try { const m = (state.members || []).find(x => x && String(x.id) === String(a.dataset.wid)); if (!m) return; a.href = waUrlFix('https://wa.me/' + a.dataset.wp + '?text=' + encodeURIComponent(buildReminderMessage(m, a.dataset.wk, +a.dataset.wd))); } catch (_) {}
 };
 PAGES.expiring = (main) => {
   const threshold = state.settings?.expiringSoonDays || 3;
@@ -33369,8 +33388,7 @@ PAGES.expiring = (main) => {
       const win = (sub && typeof subAttendanceWindow === 'function')
         ? subAttendanceWindow(m, sub)
         : { from: (sub && sub.start) || null, to: (sub && sub.end) || null };
-      const attended = (typeof liveAttendanceCount === 'function')
-        ? (liveAttendanceCount(m, e.sport, win.from, win.to).y || 0) : 0;
+      const attended = sub ? (subLiveAttendance(m, sub, win).y || 0) : (liveAttendanceCount(m, e.sport, win.from, win.to).y || 0);
       // Planned = the enrolled class/day limit. Prefer the subscription's
       // totalClasses (the real cap) over the enrollment's classes.
       const planned = (sub && parseInt(sub.totalClasses)) || parseInt(e.classes) || 0;
@@ -34817,6 +34835,7 @@ PAGES.coachhome = (main) => {
         <div style="flex:1;min-width:190px">
           <div class="text-mute" style="font-size:11px;text-transform:uppercase;letter-spacing:.5px">${t('Your new / renew this month', 'جديد / تجديد هذا الشهر')} · ${escapeHtml(fmtMonth(currentMonth()))}</div>
           <div style="font-size:26px;font-weight:800">${cnt} <span style="font-size:13px;font-weight:500" class="text-mute">${t('new/renew', 'جديد/تجديد')}</span></div>
+          <div style="font-size:12px;margin-top:2px">${coachTargets(currentMonth()).map(tr => `${cnt >= tr.at ? '✅' : '🎯'} ${t(`${tr.at} = ${fmt(tr.bonus)} QAR`, `${tr.at} مشترك = ${fmt(tr.bonus)} ر.ق`)}`).join(' · ')}</div>
         </div>
       </div>
     </div>`;
@@ -35707,7 +35726,7 @@ function buildWelcomeMsg(m, kind) {
   const nameEn = m.name || '';
   const dets = welcomeMemberships(m);
   const fD = d => (typeof fmtDate === 'function' && d) ? fmtDate(d) : (d || '');
-  const lineAr = d => `• ${d.sport}${d.coach ? ' — مع الكابتن ' + d.coach : ''}` +
+  const lineAr = d => `• ${sportNameAR(d.sport)}${d.coach ? ' — مع الكابتن ' + d.coach : ''}` +
     `${d.start ? '\n   🗓️ يبدأ: ' + fD(d.start) : ''}${d.end ? '\n   ⏳ ساري حتى: ' + fD(d.end) : ''}` +
     `${d.classes ? '\n   🎟️ عدد الحصص: ' + d.classes : ''}`;
   const lineEn = d => `• ${d.sport}${d.coach ? ' — with Coach ' + d.coach : ''}` +
@@ -38965,12 +38984,17 @@ function showRentalCustomersList() {
 const CLUB_MAP_URL = 'https://maps.app.goo.gl/hE3g8r5svmJy34bd6';
 const CLUB_PHONE = '30400103';
 // v6.821 — the booking details to the customer on WhatsApp (court / room, day, time, hours, amount, paid / due, invoice) — a button on the "Booking saved" popup.
+// 'Coach Hicham' is greeted with both words, not just 'Coach'
+function greetName(name) {
+  const p = String(name || '').trim().split(/\s+/);
+  return /^(coach|capt\.?|captain|mr\.?|mrs\.?|dr\.?|كابتن|الكابتن)$/i.test(p[0]) && p[1] ? p[0] + ' ' + p[1] : p[0];
+}
 window.rentalBookingMessage = function(r) {
   const inv = (typeof rentalInvoiceFor === 'function') ? rentalInvoiceFor(r) : null;
   const total = inv ? ((typeof invoiceTotal === 'function') ? invoiceTotal(inv) : Number(inv.amount) || 0) : (Number(r.amount) || 0);
   const due = inv ? Math.max(0, Math.round(((typeof invoiceBalance === 'function') ? invoiceBalance(inv) : 0) * 100) / 100) : 0;
   const paid = Math.round((total - due) * 100) / 100;
-  const first = String(r.customerName || '').split(' ')[0];
+  const first = greetName(r.customerName);
   const FAC = { 'Football Court': ['ملعب كرة القدم', 'Football Court'], 'Boxing Room': ['قاعة الملاكمة', 'Boxing Room'] };
   const [facAr, facEn] = FAC[r.facility] || [r.facility || '', r.facility || ''];
   const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'], DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -38985,7 +39009,7 @@ window.rentalBookingMessage = function(r) {
   const dayAr = (dow != null ? DAYS_AR[dow] + ' ' : '') + (r.date ? fmtDate(r.date) : ''), dayEn = (dow != null ? DAYS_EN[dow] + ' ' : '') + (r.date ? fmtDate(r.date) : '');
   const payAr = due > 0.009 ? (paid > 0.009 ? 'المدفوع: ' + fmt(paid) + ' ريال · المتبقي: ' + fmt(due) + ' ريال' : 'المبلغ المستحق: ' + fmt(due) + ' ريال') : 'مدفوع بالكامل ✅';
   const payEn = due > 0.009 ? (paid > 0.009 ? 'Paid: ' + fmt(paid) + ' QAR · Remaining: ' + fmt(due) + ' QAR' : 'Amount due: ' + fmt(due) + ' QAR') : 'Paid in full ✅';
-  const ar = ['أهلاً ' + first + '! 👋', 'تم تأكيد حجزك في نادي بلاك ستارز الرياضي:', '🏟 ' + facAr, '📅 ' + dayAr, range ? '🕒 ' + range : '', '⏱ ' + hrs + (hrs === 1 ? ' ساعة' : ' ساعات'),
+  const ar = ['أهلاً ' + first + '! 👋', 'تم تأكيد حجزك في نادي بلاك ستارز الرياضي:', '🏟 ' + facAr, '📅 ' + dayAr, range ? '🕒 ' + range : '', '⏱ ' + (hrs === 2 ? 'ساعتان' : hrs + (hrs >= 3 && hrs <= 10 ? ' ساعات' : ' ساعة')),
     '💰 الإجمالي: ' + fmt(total) + ' ريال', payAr, ref ? '🧾 فاتورة رقم ' + ref : '', '📍 الوعب، الدوحة: ' + CLUB_MAP_URL, '📞 رقم النادي: ' + CLUB_PHONE];
   const en = ['Hi ' + first + '! 👋', 'Your booking at Black Stars Sports Club is confirmed:', '🏟 ' + facEn, '📅 ' + dayEn, range ? '🕒 ' + range : '', '⏱ ' + hrs + (hrs === 1 ? ' hour' : ' hours'),
     '💰 Total: ' + fmt(total) + ' QAR', payEn, ref ? '🧾 Invoice ' + ref : '', '📍 Waab, Doha: ' + CLUB_MAP_URL, '📞 Club number: ' + CLUB_PHONE];
@@ -38993,7 +39017,10 @@ window.rentalBookingMessage = function(r) {
 };
 // v6.1053 — ONE WhatsApp that confirms several bookings of the same customer (Customer view → "Send all"): a line per booking, then the totals.
 window.rentalBookingsMessage = function(list) {
-  const first = String((list[0] && list[0].customerName) || '').split(' ')[0];
+  const first = greetName(list[0] && list[0].customerName);
+  const FACS = { 'Football Court': 'ملعب كرة القدم', 'Boxing Room': 'قاعة الملاكمة' };
+  const facs = [...new Set(list.map(r => r.facility).filter(Boolean))];
+  const facAr = facs.map(x => FACS[x] || x).join(' + '), facEn = facs.join(' + ');
   const DAYS_AR = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'], DAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const pad = n => String(n).padStart(2, '0');
   let tot = 0, due = 0, hrsAll = 0; const lAr = [], lEn = [];
@@ -39011,8 +39038,8 @@ window.rentalBookingsMessage = function(list) {
   const paid = Math.round((tot - due) * 100) / 100, n = list.length;
   const payAr = due > 0.009 ? (paid > 0.009 ? 'المدفوع: ' + fmt(paid) + ' ريال · المتبقي: ' + fmt(due) + ' ريال' : 'المبلغ المستحق: ' + fmt(due) + ' ريال') : 'مدفوع بالكامل ✅';
   const payEn = due > 0.009 ? (paid > 0.009 ? 'Paid: ' + fmt(paid) + ' QAR · Remaining: ' + fmt(due) + ' QAR' : 'Amount due: ' + fmt(due) + ' QAR') : 'Paid in full ✅';
-  const ar = ['أهلاً ' + first + '! 👋', 'تم تأكيد حجوزاتك (' + n + ') في نادي بلاك ستارز الرياضي — ملعب كرة القدم 🏟:', ...lAr, '⏱ إجمالي الساعات: ' + hrsAll, '💰 الإجمالي: ' + fmt(tot) + ' ريال', payAr, '📍 الوعب، الدوحة: ' + CLUB_MAP_URL, '📞 رقم النادي: ' + CLUB_PHONE];
-  const en = ['Hi ' + first + '! 👋', 'Your ' + n + ' bookings at Black Stars Sports Club are confirmed — Football Court 🏟:', ...lEn, '⏱ Total hours: ' + hrsAll, '💰 Total: ' + fmt(tot) + ' QAR', payEn, '📍 Waab, Doha: ' + CLUB_MAP_URL, '📞 Club number: ' + CLUB_PHONE];
+  const ar = ['أهلاً ' + first + '! 👋', 'تم تأكيد حجوزاتك (' + n + ') في نادي بلاك ستارز الرياضي — ' + facAr + ' 🏟:', ...lAr, '⏱ إجمالي الساعات: ' + hrsAll, '💰 الإجمالي: ' + fmt(tot) + ' ريال', payAr, '📍 الوعب، الدوحة: ' + CLUB_MAP_URL, '📞 رقم النادي: ' + CLUB_PHONE];
+  const en = ['Hi ' + first + '! 👋', 'Your ' + n + ' bookings at Black Stars Sports Club are confirmed — ' + facEn + ' 🏟:', ...lEn, '⏱ Total hours: ' + hrsAll, '💰 Total: ' + fmt(tot) + ' QAR', payEn, '📍 Waab, Doha: ' + CLUB_MAP_URL, '📞 Club number: ' + CLUB_PHONE];
   return ar.join('\n') + '\n\n———\n\n' + en.join('\n');
 };
 window.sendRentalBookingsWhatsApp = function(ids) {
