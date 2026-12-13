@@ -26642,9 +26642,12 @@ PAGES.audit = (main) => {
 
   // LAZY AUDIT LOG (v6.453): the full log is fetched on demand, not on every login. If it isn't in
   // memory yet, fetch it now and re-render this screen when it lands.
-  if (typeof window.ensureAuditLog === 'function' && !window._auditLogLoaded) {
-    window.ensureAuditLog().then(() => { try { if (state.route === 'audit') PAGES.audit(main); } catch (_) {} });
+  // v6.1216 — say "loading" / "failed" instead of showing a short log; a failed load retries only on the button (no auto loop)
+  const cloud = !!(window.Storage && window.Storage.isCloud && window.Storage.isCloud());
+  if (cloud && typeof window.ensureAuditLog === 'function' && !window._auditLogLoaded && !window._auditLoadFailed) {
+    window.ensureAuditLog().then(() => { window._auditLoadFailed = !window._auditLogLoaded; try { if (state.route === 'audit') PAGES.audit(main); } catch (_) {} });
   }
+  const notLoaded = cloud && !window._auditLogLoaded;
 
   // Short display of an old/new value (primitive or small object).
   const fmtVal = (v) => {
@@ -26726,6 +26729,9 @@ PAGES.audit = (main) => {
         <button class="btn ghost" id="audit-csv">📥 ${t('CSV', 'CSV')}</button>
       </div>
     </div>
+    ${notLoaded ? `<div class="card" id="audit-load" style="margin-bottom:10px;padding:12px 16px;font-weight:600">${window._auditLoadFailed
+      ? `⚠ ${t('Loading failed — the log below is not complete.', 'التحميل فشل — السجل اللي تحت ناقص.')} <button class="btn ghost" id="audit-retry">🔄 ${t('Try again', 'حاول تاني')}</button>`
+      : `⏳ ${t('Loading the log… please wait', 'جاري تحميل السجل… استنى شوية')}`}</div>` : ''}
     <div class="card">
       <div class="filter-bar" style="flex-wrap:wrap;gap:8px">
         <div class="search"><input id="audit-search" type="text" placeholder="${t('Search member, mobile, invoice #, username…', 'ابحث بالعضو أو الجوال أو رقم الفاتورة أو المستخدم…')}" /></div>
@@ -26767,6 +26773,7 @@ PAGES.audit = (main) => {
   `;
   $('#audit-search').addEventListener('input', e => { filter.search = e.target.value; pg.page = 1; refresh(); });
   attachRecentSearch('audit-search', 'audit');
+  if ($('#audit-retry')) $('#audit-retry').addEventListener('click', () => { window._auditLoadFailed = false; PAGES.audit(main); });
   $('#audit-module').addEventListener('change', e => { filter.module = e.target.value; pg.page = 1; refresh(); });
   $('#audit-action').addEventListener('change', e => { filter.action = e.target.value; pg.page = 1; refresh(); });
   $('#audit-user').addEventListener('change', e => { filter.user = e.target.value; pg.page = 1; refresh(); });
@@ -37697,9 +37704,9 @@ PAGES.reports = (main) => {
     // starting camp billed in June, or an expense with only a `month`, is offered as a selectable month
     // and its revenue isn't invisible in month mode.
     const months = new Set((typeof allDataMonths === 'function') ? allDataMonths() : []);
-    state.invoices.forEach(i => { if (i.month) months.add(i.month); });   // keep bill-month too (belt + braces)
-    state.expenses.forEach(e => { const mo = (typeof expenseMonth === 'function') ? expenseMonth(e) : (e.month || (e.date || '').slice(0, 7)); if (mo) months.add(mo); });
-    state.salaries.forEach(x => { if (x.month) months.add(x.month); });
+    state.invoices.forEach(i => { if (!i.deleted && i.month) months.add(i.month); });   // v6.1216 a deleted record adds no month   // keep bill-month too (belt + braces)
+    state.expenses.forEach(e => { if (e.deleted) return; const mo = (typeof expenseMonth === 'function') ? expenseMonth(e) : (e.month || (e.date || '').slice(0, 7)); if (mo) months.add(mo); });
+    state.salaries.forEach(x => { if (!x.deleted && x.month) months.add(x.month); });
     return [...months].filter(plausibleMonthKey).sort();   // drop corrupt "0001"-style years (v6.621)
   }
   const allMonths = discoverPeriods();
