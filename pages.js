@@ -4396,9 +4396,10 @@ function showMemberForm(m) {
   } else if (m.enrollments && m.enrollments.length) {
     window._enrollRows = m.enrollments.map(e => {
       const sub = latestSubFor(m, e.sport);
+      const own = packageOnInvoice(m, e.sport, e.coachId);
       return {
         sport: e.sport, coachId: e.coachId,
-        classes: e.classes ?? '', price: e.price ?? '',
+        classes: (own && own.classes != null) ? own.classes : (e.classes ?? ''), price: own ? own.price : (e.price ?? ''),
         durationLabel: e.durationLabel || (sub && sub.durationLabel) || null,
         _campCustom: (e.durationLabel === 'Custom') || (sub && sub.durationLabel === 'Custom') || false,
         // Each sport carries its OWN start date + validity (from its subscription).
