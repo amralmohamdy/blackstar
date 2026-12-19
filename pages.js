@@ -31651,6 +31651,7 @@ window.addRenewalMulti = function(m, picks, opts) {
         <div class="field" style="margin:0"><label style="font-size:10px;display:flex;justify-content:space-between;align-items:center">${t('Classes', 'الحصص')}<span>${r.carry ? `<span title="${t('carried from the last package — added when saved', 'مرحّلة من الباقة السابقة — تُضاف عند الحفظ')}" style="font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;margin-left:3px;background:rgba(16,185,129,.16);color:#10b981">+${r.carry}</span>` : ''}${r.deduct ? `<span title="${t('attended after the last expiry — deducted when saved', 'حضرها بعد الانتهاء — تُخصم عند الحفظ')}" style="font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;margin-left:3px;background:rgba(245,158,11,.16);color:var(--accent-2)">−${r.deduct}</span>` : ''}</span></label><input id="rnm-cls-${r.i}" type="number" min="1" step="1" value="${r.classes || ''}" /><div id="rnm-hint-${r.i}" class="text-mute" style="font-size:10px;margin-top:3px">${classesHint(r.prev, r.classes, r.carry, r.deduct)}</div></div>
         <div class="field" style="margin:0"><label style="font-size:10px">${t('Validity', 'المدة')}</label><select id="rnm-val-${r.i}">${validityOptionsHtml(r.validity)}</select></div>
         <div class="field" style="margin:0"><label style="font-size:10px">${t('Price (QAR)', 'السعر (ر.ق)')}</label><input id="rnm-amt-${r.i}" class="rnm-amt" type="number" min="0" step="0.01" value="${r.price || ''}" /></div>
+        <div class="field" style="margin:0"><label style="font-size:10px;display:flex;justify-content:space-between;align-items:center">${t('Start date', 'تاريخ البداية')}<button type="button" id="rnm-auto-${r.i}" title="${t('Back to the automatic start', 'العودة للبداية التلقائية')}" style="border:0;background:none;color:var(--blue);cursor:pointer;font-size:11px;padding:0">↺ ${t('auto', 'تلقائي')}</button></label><input id="rnm-start-${r.i}" type="date" /></div>
       </div>
       <div id="rnm-dates-${r.i}" style="margin-top:8px;padding:7px 10px;border-radius:8px;background:rgba(91,141,239,.10);font-size:12px;line-height:1.5"></div>
       ${noCoach(r) ? '' : `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
@@ -31710,7 +31711,9 @@ window.addRenewalMulti = function(m, picks, opts) {
           const on = !noCoach(r) && !!(document.getElementById(`rnm-priv-${r.i}`) || {}).checked;
           const ap = (document.getElementById(`rnm-app-${r.i}`) || {}).value || '';
           if (on && !(ap === 'coach' || ap === 'reception')) { toast(r.sport + ' — ' + t('Private: choose who approached the customer (coach or reception)', 'خاص: اختر من أحضر العميل (المدرب أو الاستقبال)'), 'error'); return; }
-          input.push({ ...(opts.start && opts.sport === r.sport ? { start: opts.start } : {}), sport: r.sport, coachId, originalCoachId: r.originalCoachId, classes, pkg: classesIn, price, validity, pv: privFlags(on, ap), carried, deducted, isNew: !!r.isNew });
+          const stEl = document.getElementById(`rnm-start-${r.i}`);   // manual start date
+          const manualStart = (stEl && r.startManual && stEl.value) ? stEl.value : '';
+          input.push({ ...(opts.start && opts.sport === r.sport ? { start: opts.start } : {}), ...(manualStart ? { start: manualStart } : {}), sport: r.sport, coachId, originalCoachId: r.originalCoachId, classes, pkg: classesIn, price, validity, pv: privFlags(on, ap), carried, deducted, isNew: !!r.isNew });
         }
         // v6.793 — how the renewal is paid (method / part / leave due); validated before anything is saved
         const _renTotal = input.reduce((s, x) => s + (Number(x.price) || 0), 0);
@@ -31718,7 +31721,7 @@ window.addRenewalMulti = function(m, picks, opts) {
         if (!_renPay.ok) { toast(_renPay.error, 'error'); return; }
         const _payOpt = { mode: _renPay.mode, method: _renPay.method, amount: _renPay.amount, date: TODAY };
         // v6.661 — one confirmation per sport that is already billed around its start date (nothing is saved until all are answered)
-        for (const x of input) { const st = computeRenewalStart(m, x.sport).start; const _bh = billedSameLines(m, x.sport, x.coachId, st); if (_bh.length && !confirm(billedSameWarning(m, x.sport, _bh, st))) return; }
+        for (const x of input) { const st = x.start || computeRenewalStart(m, x.sport).start; const _bh = billedSameLines(m, x.sport, x.coachId, st); if (_bh.length && !confirm(billedSameWarning(m, x.sport, _bh, st))) return; }
         if (typeof assertCloudWritable === 'function' && !assertCloudWritable('record this renewal', 'تسجيل هذا التجديد')) return;
         _busy = true; const btn = document.getElementById('rnm-save'); if (btn) btn.disabled = true;
         let res = commitRenewals(m, input, { reqId, status, payment: _payOpt });
@@ -31759,7 +31762,21 @@ ${t('Add another identical period anyway?', 'إضافة فترة مطابقة أ
         if (_hint) _hint.innerHTML = classesHint(r.prev, cls, _adj ? r.carry : 0, _adj ? r.deduct : 0);
         let d = computeRenewalDates(m, r.sport, validity, cls);
         if (opts.start && opts.sport === r.sport) d = Object.assign({}, d, { start: opts.start, source: 'attendance', firstClass: opts.start, end: renewalEndFor(r.sport, opts.start, validity, cls) });   // v6.913 — the clicked attendance day
-        const why = d.source === 'attendance'
+        const stEl = document.getElementById(`rnm-start-${r.i}`);   // manual start date
+        if (stEl)
+        {
+          if (r.startManual && stEl.value)
+          {
+            d = Object.assign({}, d, { start: stEl.value, source: 'attendance', firstClass: stEl.value, manual: true, end: renewalEndFor(r.sport, stEl.value, validity, cls) });
+          }
+          else
+          {
+            stEl.value = d.start;
+          }
+        }
+        const why = d.manual
+          ? t('start date set manually', 'تاريخ البداية محدد يدوياً')
+          : d.source === 'attendance'
           ? t('first class attended after expiry', 'أول حصة حضرها بعد الانتهاء') + ' (' + fD(d.firstClass) + ')'
           : (d.prevExpiry ? t('no class after expiry (' + fD(d.prevExpiry) + ') → today', 'لا حضور بعد الانتهاء (' + fD(d.prevExpiry) + ') ← اليوم') : t('no previous package → today', 'لا باقة سابقة ← اليوم'));
         const el = document.getElementById(`rnm-dates-${r.i}`);
@@ -31773,6 +31790,15 @@ ${t('Add another identical period anyway?', 'إضافة فترة مطابقة أ
     _recalc = recalc;
     const bindRow = (r) => {
       ['pick', 'cls', 'val', 'amt'].forEach(k => { const el = document.getElementById(`rnm-${k}-${r.i}`); if (el) { el.addEventListener('change', recalc); el.addEventListener('input', recalc); } });
+      const stEl = document.getElementById(`rnm-start-${r.i}`), autoBtn = document.getElementById(`rnm-auto-${r.i}`);
+      if (stEl)
+      {
+        stEl.addEventListener('input', () => { r.startManual = !!stEl.value; recalc(); });
+      }
+      if (autoBtn)
+      {
+        autoBtn.addEventListener('click', () => { r.startManual = false; recalc(); });
+      }
       if (!r.isNew) return;
       const sel = document.getElementById(`rnm-sport-${r.i}`), del = document.getElementById(`rnm-del-${r.i}`);
       if (sel) sel.addEventListener('change', () => {   // a different sport → rebuild the row (coach list, carry, last price)
