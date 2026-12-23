@@ -38536,7 +38536,7 @@ PAGES.rentals = (main) => {
           ${rentalInvoiceFor(r) && !isViewerRole() ? `<button class="btn ghost sm" onclick="printInvoicePDF(${rentalInvoiceFor(r).id})" title="Linked invoice PDF">📄</button>` : ''}
           ${r.customerRentalId ? `<button class="btn ghost sm" onclick="viewRentalCustomerHistory(${r.customerRentalId})" title="See all bookings for this customer">📜</button>` : ''}
           <button class="btn ghost sm" onclick="editRental(${r.id})" title="Edit">✏️</button>
-          ${isViewerRole() ? '' : `<button class="btn ghost sm" onclick="deleteRental(${r.id})" title="Delete">🗑</button>`}
+          ${isViewerRole() && r.facility !== 'Boxing Room' ? '' : `<button class="btn ghost sm" onclick="deleteRental(${r.id})" title="Delete">🗑</button>`}
         </td>
       </tr>`; }).join('') : `<tr><td colspan="9" class="empty"><div class="empty-icon">🏟</div>No rentals match the filter</td></tr>`;
     $('#rent-count').textContent = (isViewerRole() ? `${all.length} booking${all.length===1?'':'s'} · ${totalHrs}h` : `${all.length} booking${all.length===1?'':'s'} · ${totalHrs}h · ${fmt(totalAmt)} QAR`) + ((totalDue > 0.5 && !isViewerRole()) ? ` · ⏳ ${fmt(totalDue)} due` : '');
@@ -39235,10 +39235,12 @@ window.deleteRental = function(id) {
   if (!r) return;
   // v6.828 — say WHICH invoice goes with the booking (number, amount, what was collected) instead of "if any"
   const _inv0 = rentalInvoiceFor(r), _tot0 = _inv0 ? ((typeof invoiceTotal === 'function') ? invoiceTotal(_inv0) : Number(_inv0.amount) || 0) : 0, _paid0 = _inv0 ? Math.max(0, Math.round((_tot0 - (typeof invoiceBalance === 'function' ? invoiceBalance(_inv0) : 0)) * 100) / 100) : 0;
+  const _ref0 = _inv0 ? (_inv0.ref || '#' + _inv0.id) : '';
   const _invLine0 = _inv0
-    ? `\n\nInvoice ${_inv0.ref || '#' + _inv0.id} (${fmt(_tot0)} QAR${_paid0 > 0 ? ', ' + fmt(_paid0) + ' collected — it leaves the cash and revenue too' : ', unpaid'}) will be deleted with it (kept in Archived invoices).`
-    : '\n\nThis booking has no invoice.';
-  if (!confirm(`Cancel the ${r.facility} booking for ${r.customerName} on ${fmtDate(r.date)}?${_invLine0}`)) return;
+    ? '\n\n' + t(`Invoice ${_ref0} (${fmt(_tot0)} QAR${_paid0 > 0 ? ', ' + fmt(_paid0) + ' collected — it leaves the cash and revenue too' : ', unpaid'}) will be deleted with it (kept in Archived invoices).`,
+      `سيتم حذف الفاتورة ${_ref0} (${fmt(_tot0)} ر.ق${_paid0 > 0 ? '، المحصّل ' + fmt(_paid0) + ' — وسيُخصم من الكاش والإيرادات' : '، غير مدفوعة'}) مع الحجز (تبقى في الفواتير المؤرشفة).`)
+    : '\n\n' + t('This booking has no invoice.', 'هذا الحجز ليس له فاتورة.');
+  if (!confirm(t(`Cancel the ${r.facility} booking for ${r.customerName} on ${fmtDate(r.date)}?`, `إلغاء حجز ${r.facility === 'Boxing Room' ? 'قاعة الملاكمة' : r.facility === 'Football Court' ? 'ملعب كرة القدم' : r.facility} للعميل ${r.customerName} بتاريخ ${fmtDate(r.date)}؟`) + _invLine0)) return;
   // Archive ITS invoice (v6.783 — never a different invoice the link happens to point at; archived, not erased, so an admin can restore it)
   { const _ri = rentalInvoiceFor(r); if (_ri) { _ri.deleted = true; _ri.deletedAt = new Date().toISOString(); _ri.deletedBy = (typeof currentUserName === 'function' ? currentUserName() : 'admin'); if (typeof stampUpdate === 'function') stampUpdate(_ri); } }
   state.rentals = state.rentals.filter(x => x.id !== id);
